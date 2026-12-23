@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NQ ICT+SMT 交易開單紀錄與保本防守驗證系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #0b1120; --card: #111827; --card-border: #1f2937; --border: #334155;
+      --foreground: #f1f5f9; --muted-foreground: #94a3b8;
+      --primary: #38bdf8; --primary-foreground: #082f49;
+      --secondary: #1e293b; --secondary-foreground: #e2e8f0;
+      --success: #22c55e; --warning: #f59e0b; --error: #ef4444;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --background: #f8fafc; --card: #ffffff; --card-border: #e2e8f0; --border: #cbd5e1;
+        --foreground: #0f172a; --muted-foreground: #64748b;
+        --primary: #0284c7; --primary-foreground: #ffffff;
+        --secondary: #f1f5f9; --secondary-foreground: #1e293b;
+        --success: #16a34a; --warning: #d97706; --error: #dc2626;
+      }
+    }
+  </style>
+  <style>
+    .pill-ok   { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 38%, transparent); }
+    .pill-be   { background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); }
+    .pill-warn { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent); }
+    .pill-err  { background: color-mix(in srgb, var(--error) 15%, transparent);   color: var(--error);   border: 1px solid color-mix(in srgb, var(--error) 38%, transparent); }
+    .tab-on    { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+    .tab-off   { background: var(--card); color: var(--foreground); border-color: var(--border); }
+    .tab-off:hover { border-color: var(--primary); }
+    .row-sel   { background: color-mix(in srgb, var(--primary) 14%, transparent) !important; }
+    .tabular   { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-3 sm:p-5 min-w-0">
+  <div class="max-w-7xl mx-auto space-y-4 min-w-0">
+
+    <!-- Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 class="text-base sm:text-lg font-bold tracking-tight">📒 NQ ICT+SMT 交易紀錄與保本防守系統</h1>
+          <span class="pill-ok text-xs font-semibold px-2 py-0.5 rounded-full">達 +1.5R 保本 = 成功防守</span>
+        </div>
+        <p id="subHeader" class="text-xs text-[var(--muted-foreground)] mt-1"></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div id="acctBtns" class="inline-flex rounded-lg border border-[var(--border)] overflow-hidden">
+          <button data-acct="prop" class="px-2.5 py-1.5 font-medium cursor-pointer">2×MNQ ($4/點)</button>
+          <button data-acct="mnq"  class="px-2.5 py-1.5 font-medium cursor-pointer border-l border-[var(--border)]">1×MNQ ($2/點)</button>
+          <button data-acct="nq"   class="px-2.5 py-1.5 font-medium cursor-pointer border-l border-[var(--border)]">1×NQ ($20/點)</button>
+        </div>
+        <button id="btnAddTrade" class="px-3 py-1.5 rounded-lg font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">➕ 新增手動單</button>
+        <button id="btnExportCsv" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)] cursor-pointer">⬇ 匯出 CSV</button>
+      </div>
+    </header>
+
+    <!-- Engine Tabs -->
+    <div id="engineTabs" class="flex gap-2 overflow-x-auto pb-1"></div>
+
+    <!-- Defense-First Scoreboard & Outcome Breakdown Bar -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div id="kpiGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5"></div>
+
+      <!-- Stacked 4-Way Outcome Bar -->
+      <div class="space-y-1.5 pt-2 border-t border-[var(--card-border)]">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="font-semibold">📊 最終離場結構拆解（達保本成功 vs 純止損）</span>
+          <span id="barLegend" class="text-[var(--muted-foreground)] tabular"></span>
+        </div>
+        <div id="outcomeBar" class="w-full h-4 rounded-full overflow-hidden flex border border-[var(--card-border)] bg-[var(--background)]"></div>
+      </div>
+    </section>
+
+    <!-- Filter Toolbar -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-3">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-xs">
+        <div id="outcomeFilters" class="flex flex-wrap gap-1.5">
+          <button data-f="ALL"     class="px-2.5 py-1.5 rounded-lg border cursor-pointer">全部</button>
+          <button data-f="SUCCESS" class="px-2.5 py-1.5 rounded-lg border cursor-pointer">🏆 達保本成功</button>
+          <button data-f="TP"      class="px-2.5 py-1.5 rounded-lg border cursor-pointer">✅ 止盈 TP</button>
+          <button data-f="BE"      class="px-2.5 py-1.5 rounded-lg border cursor-pointer">🛡 打保本離場 BE</button>
+          <button data-f="SL"      class="px-2.5 py-1.5 rounded-lg border cursor-pointer">🛑 止損 SL</button>
+          <button data-f="TIME"    class="px-2.5 py-1.5 rounded-lg border cursor-pointer">⏱ 時間出場</button>
+          <button data-f="OPEN"    class="px-2.5 py-1.5 rounded-lg border cursor-pointer">⏳ 持倉中</button>
+          <button data-f="TAGGED"  class="px-2.5 py-1.5 rounded-lg border cursor-pointer">✍️ 個人標記</button>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <select id="dirFilter" class="bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] rounded-lg px-2.5 py-1.5 text-xs">
+            <option value="ALL">全部方向</option>
+            <option value="LONG">🟢 只看做多</option>
+            <option value="SHORT">🔴 只看做空</option>
+          </select>
+          <input id="searchBox" type="text" placeholder="搜尋日期 / SMT / iFVG / 筆記..." class="bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] rounded-lg px-2.5 py-1.5 text-xs w-44 sm:w-56" />
+        </div>
+      </div>
+
+      <!-- Master-Detail Layout: Trade Table + Selected Trade Criteria Drawer -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <!-- Trade Ledger Table -->
+        <div class="xl:col-span-7 overflow-x-auto max-h-[560px] overflow-y-auto border border-[var(--card-border)] rounded-lg">
+          <table class="w-full text-xs text-left border-collapse min-w-[660px]">
+            <thead class="sticky top-0 bg-[var(--secondary)] text-[var(--secondary-foreground)] border-b border-[var(--border)]">
+              <tr>
+                <th class="py-2 px-2.5">開單時間 (台北)</th>
+                <th class="py-2 px-2.5">週期 / 方向</th>
+                <th class="py-2 px-2.5">保本判定</th>
+                <th class="py-2 px-2.5">最終離場</th>
+                <th class="py-2 px-2.5 text-right">最高浮盈</th>
+                <th class="py-2 px-2.5 text-right">實得損益</th>
+                <th class="py-2 px-2.5">進場判斷摘要</th>
+              </tr>
+            </thead>
+            <tbody id="tradeRows" class="divide-y divide-[var(--card-border)] tabular"></tbody>
+          </table>
+        </div>
+
+        <!-- Selected Trade Full Entry Criteria & Defense Inspector -->
+        <div id="detailPane" class="xl:col-span-5 rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 space-y-3 text-xs">
+          <div class="text-[var(--muted-foreground)] py-8 text-center">請點擊左側任一筆交易，檢視完整「開單判斷標準」與「保本防守履歷」。</div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Add Manual Trade Modal -->
+  <div id="addModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3" style="background: color-mix(in srgb, var(--background) 78%, transparent); backdrop-filter: blur(4px);">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl max-w-lg w-full p-4 sm:p-5 space-y-3 shadow-xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between pb-2 border-b border-[var(--card-border)]">
+        <h2 class="text-sm font-bold">➕ 新增一筆個人實盤開單紀錄</h2>
+        <button id="btnCloseModal" class="px-2 py-1 rounded border border-[var(--border)] text-xs cursor-pointer">✕ 關閉</button>
+      </div>
+      <form id="manualForm" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">週期</span>
+            <select name="tf" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5">
+              <option value="15M">15M</option><option value="5M">5M</option><option value="1H">1H</option><option value="1M">1M</option>
+            </select>
+          </label>
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">方向</span>
+            <select name="direction" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5">
+              <option value="LONG">🟢 做多 LONG</option><option value="SHORT">🔴 做空 SHORT</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">進場價</span>
+            <input name="entry_px" type="number" step="0.25" required placeholder="27800.00" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5 font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">停損 SL</span>
+            <input name="sl_px" type="number" step="0.25" required placeholder="27760.00" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5 font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">出場價</span>
+            <input name="exit_px" type="number" step="0.25" required placeholder="27920.00" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5 font-mono" />
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">是否達保本標準 (+1.5R)？</span>
+            <select name="be_reached" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5">
+              <option value="true">🏆 是 — 已達保本標準 (成功)</option>
+              <option value="false">❌ 否 — 未達保本標準</option>
+            </select>
+          </label>
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">最終離場結果</span>
+            <select name="exit_reason" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5">
+              <option value="TP">✅ 止盈離場 (TP)</option>
+              <option value="BE">🛡 打保本離場 (BE·成功防守)</option>
+              <option value="SL">🛑 止損離場 (SL)</option>
+              <option value="TIME_BE">⏱ 時間出場 (曾達保本)</option>
+              <option value="TIME_LOSS">⏱ 時間出場 (虧損)</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">流動性與 SMT 判斷標準</span>
+            <input name="smt" type="text" value="NQ 掃破前高/低，ES/YM 堅守背離" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">ICT 確認訊號</span>
+            <select name="ict_confirm" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5">
+              <option>OTE 70.5% 回踩掛單</option>
+              <option>FVG 強勢位移收盤</option>
+              <option>純 iFVG 反轉缺口</option>
+              <option>CISD 交付狀態轉換</option>
+              <option>亞盤高低點掃蕩 + FVG</option>
+              <option>PDH/PDL 掃蕩 + iFVG</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">最高曾浮盈 (MFE, R倍數)</span>
+            <input name="mfe_r" type="number" step="0.1" value="2.0" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5 font-mono" />
+          </label>
+          <label class="space-y-1">
+            <span class="text-[var(--muted-foreground)]">時段分級</span>
+            <select name="session_grade" class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5">
+              <option>⭐⭐⭐ S級 倫敦/紐約早盤</option>
+              <option>⭐⭐ A級 美盤午後</option>
+              <option>⚠️ B級 亞盤/非高峰</option>
+            </select>
+          </label>
+        </div>
+        <label class="block space-y-1">
+          <span class="text-[var(--muted-foreground)]">個人實盤筆記 / 止盈原因</span>
+          <textarea name="note" rows="2" placeholder="例：達 +1.5R 後套保本，+2.5R 遇到前高阻力手動止盈..." class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5"></textarea>
+        </label>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" id="btnCancelModal" class="px-3 py-1.5 rounded-lg border border-[var(--border)] cursor-pointer">取消</button>
+          <button type="submit" class="px-4 py-1.5 rounded-lg font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">儲存開單紀錄</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const JOURNAL_PAYLOAD = null;
+    const LS_NOTES_KEY = "nq_smt_journal_notes_v1";
+    const LS_MANUAL_KEY = "nq_smt_journal_manual_v1";
+
+    const ACCOUNTS = {
+      prop: { label: "Prop 2×MNQ", ptVal: 4 },
+      mnq:  { label: "1×MNQ",      ptVal: 2 },
+      nq:   { label: "1×NQ",       ptVal: 20 }
+    };
+
+    let activeEngine = "ALL";
+    let activeOutcome = "ALL";
+    let activeDir = "ALL";
+    let activeAcct = "prop";
+    let searchTerm = "";
+    let selectedTradeId = null;
+    let payloadData = JOURNAL_PAYLOAD;
+
+    const $ = id => document.getElementById(id);
+    const fmtUSD = v => (v >= 0 ? "+$" : "-$") + Math.abs(Math.round(v)).toLocaleString("en-US");
+
+    function loadNotes() {
+      try { return JSON.parse(localStorage.getItem(LS_NOTES_KEY) || "{}"); } catch { return {}; }
+    }
+    function saveNotes(obj) {
+      try { localStorage.setItem(LS_NOTES_KEY, JSON.stringify(obj)); } catch {}
+    }
+    function loadManualTrades() {
+      try { return JSON.parse(localStorage.getItem(LS_MANUAL_KEY) || "[]"); } catch { return []; }
+    }
+    function saveManualTrades(arr) {
+      try { localStorage.setItem(LS_MANUAL_KEY, JSON.stringify(arr)); } catch {}
+    }
+
+    function getAllTrades() {
+      const manual = loadManualTrades();
+      const auto = (payloadData && payloadData.trades) ? payloadData.trades : [];
+      return [...manual, ...auto].sort((a, b) => (b.entry_time_tpe || "").localeCompare(a.entry_time_tpe || ""));
+    }
+
+    function computeStats(list) {
+      const closed = list.filter(t => t.status === "CLOSED");
+      const openCnt = list.length - closed.length;
+      const n = closed.length;
+      let tp = 0, be = 0, sl = 0, tm = 0, defOk = 0, gp = 0, gl = 0, totPts = 0, mfeSum = 0, mfeCnt = 0;
+      for (const t of closed) {
+        if (t.exit_reason === "TP") tp++;
+        else if (t.exit_reason === "BE") be++;
+        else if (t.exit_reason === "SL") sl++;
+        else tm++;
+        if (t.defense_success) { defOk++; mfeSum += (t.mfe_r || 0); mfeCnt++; }
+        const p = Number(t.pnl_pts || 0);
+        totPts += p;
+        if (p > 0) gp += p;
+        else if (p < 0) gl += Math.abs(p);
+      }
+      const pf = gl > 0 ? gp / gl : (gp > 0 ? 99 : 0);
+      return {
+        n, openCnt, tp, be, sl, tm, defOk,
+        defRate: n ? (defOk / n * 100) : 0,
+        tpRate:  n ? (tp / n * 100) : 0,
+        beRate:  n ? (be / n * 100) : 0,
+        slRate:  n ? (sl / n * 100) : 0,
+        tmRate:  n ? (tm / n * 100) : 0,
+        avgMfe:  mfeCnt ? (mfeSum / mfeCnt) : 0,
+        pf, totPts
+      };
+    }
+
+    function getFilteredTrades() {
+      const notes = loadNotes();
+      return getAllTrades().filter(t => {
+        if (activeEngine === "MANUAL") { if (t.engine_id !== "manual") return false; }
+        else if (activeEngine !== "ALL") { if (t.engine_id !== activeEngine) return false; }
+
+        if (activeDir !== "ALL" && t.direction !== activeDir) return false;
+
+        if (activeOutcome === "SUCCESS" && !t.defense_success) return false;
+        if (activeOutcome === "TP" && t.exit_reason !== "TP") return false;
+        if (activeOutcome === "BE" && t.exit_reason !== "BE") return false;
+        if (activeOutcome === "SL" && t.exit_reason !== "SL") return false;
+        if (activeOutcome === "TIME" && !String(t.exit_reason).startsWith("TIME")) return false;
+        if (activeOutcome === "OPEN" && t.status === "CLOSED") return false;
+        if (activeOutcome === "TAGGED" && !notes[t.trade_id]) return false;
+
+        if (searchTerm) {
+          const q = searchTerm.toLowerCase();
+          const nObj = notes[t.trade_id] || {};
+          const hay = [
+            t.trade_id, t.engine_name, t.entry_time_tpe, t.direction, t.exit_label,
+            t.criteria?.liquidity, t.criteria?.smt, t.criteria?.ict_confirm,
+            t.criteria?.session_grade, nObj.myTag, nObj.note
+          ].join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderAccountButtons() {
+      document.querySelectorAll("#acctBtns button").forEach(b => {
+        const on = b.dataset.acct === activeAcct;
+        b.className = "px-2.5 py-1.5 font-medium cursor-pointer " +
+          (b.dataset.acct !== "prop" ? "border-l border-[var(--border)] " : "") +
+          (on ? "bg-[var(--primary)] text-[var(--primary-foreground)]" : "bg-[var(--card)] text-[var(--foreground)]");
+      });
+    }
+
+    function renderEngineTabs() {
+      const all = getAllTrades();
+      const manual = loadManualTrades();
+      const tabs = [
+        { id: "ALL", label: "🌐 全部策略總覽", sub: `${all.length} 筆｜保本成功 ${computeStats(all).defRate.toFixed(1)}%` },
+        ...(payloadData.engines || []).map(e => {
+          const st = computeStats(all.filter(t => t.engine_id === e.id));
+          return { id: e.id, label: `[${e.tf}] ${e.name.replace(/^[0-9mH]+ V3 /i, "")}`, sub: `${st.n}筆｜保本 ${st.defRate.toFixed(1)}%｜BE ${st.be} / TP ${st.tp}` };
+        }),
+        { id: "MANUAL", label: "📝 我的手動單", sub: `${manual.length} 筆個人紀錄` }
+      ];
+      $("engineTabs").innerHTML = tabs.map(tb => `
+        <button data-eng="${tb.id}" class="shrink-0 text-left px-3 py-2 rounded-xl border text-xs transition-colors cursor-pointer ${tb.id === activeEngine ? "tab-on" : "tab-off"}">
+          <div class="font-bold">${tb.label}</div>
+          <div class="opacity-85 mt-0.5 tabular">${tb.sub}</div>
+        </button>
+      `).join("");
+      $("engineTabs").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+        activeEngine = b.dataset.eng;
+        selectedTradeId = null;
+        renderAll();
+      }));
+    }
+
+    function renderScoreboard(list) {
+      const st = computeStats(list);
+      const acct = ACCOUNTS[activeAcct];
+      const cards = [
+        { k: "🏆 保本達標成功率 (成功防守)", v: `${st.defRate.toFixed(1)}%`, sub: `${st.defOk} / ${st.n} 筆曾達 +1.5R 保本`, col: "var(--success)" },
+        { k: "✅ 止盈離場 (Full TP)", v: `${st.tp} 筆`, sub: `佔比 ${st.tpRate.toFixed(1)}%｜完整吃到目標`, col: "var(--success)" },
+        { k: "🛡 打保本離場 (BE·成功防守)", v: `${st.be} 筆`, sub: `佔比 ${st.beRate.toFixed(1)}%｜鎖保本零虧損`, col: "var(--primary)" },
+        { k: "🛑 純止損離場 (SL 失敗)", v: `${st.sl} 筆`, sub: `佔比 ${st.slRate.toFixed(1)}%｜未達保本停損`, col: "var(--error)" },
+        { k: "🔥 成功單平均最高浮盈 (MFE)", v: `+${st.avgMfe.toFixed(2)} R`, sub: "評估個人分批止盈最佳參考", col: "var(--warning)" },
+        { k: `💰 累計淨損益 (${acct.label})`, v: fmtUSD(st.totPts * acct.ptVal), sub: `${st.totPts >= 0 ? "+" : ""}${st.totPts.toFixed(1)} 點｜PF ${st.pf >= 99 ? "∞" : st.pf.toFixed(2)}`, col: st.totPts >= 0 ? "var(--success)" : "var(--error)" }
+      ];
+      $("kpiGrid").innerHTML = cards.map(c => `
+        <div class="rounded-lg bg-[var(--background)] border border-[var(--card-border)] p-3">
+          <div class="text-xs text-[var(--muted-foreground)]">${c.k}</div>
+          <div class="text-base sm:text-lg font-bold tabular mt-1" style="color:${c.col}">${c.v}</div>
+          <div class="text-xs text-[var(--muted-foreground)] tabular mt-0.5 truncate">${c.sub}</div>
+        </div>
+      `).join("");
+
+      $("barLegend").textContent = `✅ 止盈 ${st.tpRate.toFixed(1)}% ｜ 🛡 打保本 ${st.beRate.toFixed(1)}% ｜ ⏱ 時間出場 ${st.tmRate.toFixed(1)}% ｜ 🛑 止損 ${st.slRate.toFixed(1)}%`;
+      const segs = [
+        { pct: st.tpRate, col: "var(--success)", title: `止盈 TP (${st.tp}筆)` },
+        { pct: st.beRate, col: "var(--primary)", title: `打保本 BE (${st.be}筆)` },
+        { pct: st.tmRate, col: "var(--warning)", title: `時間出場 (${st.tm}筆)` },
+        { pct: st.slRate, col: "var(--error)",   title: `止損 SL (${st.sl}筆)` }
+      ];
+      $("outcomeBar").innerHTML = st.n ? segs.filter(s => s.pct > 0).map(s =>
+        `<div title="${s.title}" style="width:${s.pct}%; background:${s.col}"></div>`
+      ).join("") : `<div class="w-full text-center text-xs text-[var(--muted-foreground)]">尚無已平倉交易</div>`;
+    }
+
+    function exitBadgeClass(reason) {
+      if (reason === "TP") return "pill-ok";
+      if (reason === "BE" || reason === "OPEN_BE") return "pill-be";
+      if (reason === "SL") return "pill-err";
+      return "pill-warn";
+    }
+
+    function renderTable(list) {
+      document.querySelectorAll("#outcomeFilters button").forEach(b => {
+        const on = b.dataset.f === activeOutcome;
+        b.className = "px-2.5 py-1.5 rounded-lg border cursor-pointer " + (on ? "tab-on" : "tab-off");
+      });
+
+      const notes = loadNotes();
+      const acct = ACCOUNTS[activeAcct];
+
+      if (!list.length) {
+        $("tradeRows").innerHTML = `<tr><td colspan="7" class="py-10 text-center text-[var(--muted-foreground)]">目前篩選條件下沒有符合的交易紀錄。</td></tr>`;
+        $("detailPane").innerHTML = `<div class="text-[var(--muted-foreground)] py-8 text-center">無選取交易。</div>`;
+        return;
+      }
+
+      if (!selectedTradeId || !list.some(t => t.trade_id === selectedTradeId)) {
+        selectedTradeId = list[0].trade_id;
+      }
+
+      $("tradeRows").innerHTML = list.map(t => {
+        const sel = t.trade_id === selectedTradeId;
+        const nObj = notes[t.trade_id];
+        const dirCol = t.direction === "LONG" ? "var(--success)" : "var(--error)";
+        const pnlCol = t.pnl_pts > 0 ? "var(--success)" : t.pnl_pts < 0 ? "var(--error)" : "var(--muted-foreground)";
+        const defBadge = t.status !== "CLOSED"
+          ? (t.be_reached ? `<span class="pill-be px-1.5 py-0.5 rounded font-semibold">🛡 已鎖保本</span>` : `<span class="pill-warn px-1.5 py-0.5 rounded font-semibold">⏳ 進行中</span>`)
+          : (t.defense_success ? `<span class="pill-ok px-1.5 py-0.5 rounded font-semibold">🏆 達標成功</span>` : `<span class="pill-err px-1.5 py-0.5 rounded font-semibold">❌ 未達保本</span>`);
+        const shortExit = t.exit_reason === "TP" ? "✅ 止盈 TP" : t.exit_reason === "BE" ? "🛡 打保本 BE" : t.exit_reason === "SL" ? "🛑 止損 SL" : t.exit_reason === "TIME_BE" ? "⏱ 時間(達保本)" : t.exit_reason === "TIME_WIN" ? "⏱ 時間(小賺)" : t.exit_reason === "TIME_LOSS" ? "⏱ 時間(虧損)" : "⏳ 持倉中";
+        const usd = t.pnl_pts * acct.ptVal;
+        return `
+          <tr data-tid="${t.trade_id}" class="cursor-pointer hover:bg-[var(--secondary)] ${sel ? "row-sel" : ""}">
+            <td class="py-2 px-2.5 font-mono whitespace-nowrap">${(t.entry_time_tpe || "").slice(2)}</td>
+            <td class="py-2 px-2.5 whitespace-nowrap">
+              <span class="font-mono text-[var(--muted-foreground)]">[${t.tf}]</span>
+              <span class="font-bold ml-1" style="color:${dirCol}">${t.direction === "LONG" ? "做多" : "做空"}</span>
+            </td>
+            <td class="py-2 px-2.5 whitespace-nowrap">${defBadge}</td>
+            <td class="py-2 px-2.5 whitespace-nowrap"><span class="${exitBadgeClass(t.exit_reason)} px-1.5 py-0.5 rounded font-semibold">${shortExit}</span></td>
+            <td class="py-2 px-2.5 text-right font-mono font-semibold" style="color:${t.mfe_r >= 1.5 ? "var(--success)" : "var(--muted-foreground)"}">+${Number(t.mfe_r || 0).toFixed(2)}R</td>
+            <td class="py-2 px-2.5 text-right font-mono font-semibold whitespace-nowrap" style="color:${pnlCol}">${t.r_mult >= 0 ? "+" : ""}${Number(t.r_mult).toFixed(2)}R (${fmtUSD(usd)})</td>
+            <td class="py-2 px-2.5 max-w-[200px] truncate" title="${t.criteria?.ict_confirm || ""}">
+              ${nObj ? `<span class="pill-warn px-1 rounded mr-1">✍️</span>` : ""}${t.criteria?.ict_confirm || "-"}
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      $("tradeRows").querySelectorAll("tr[data-tid]").forEach(tr => tr.addEventListener("click", () => {
+        selectedTradeId = tr.dataset.tid;
+        renderTable(list);
+      }));
+
+      const cur = list.find(t => t.trade_id === selectedTradeId);
+      if (cur) renderDetail(cur);
+    }
+
+    function renderDetail(t) {
+      const acct = ACCOUNTS[activeAcct];
+      const notes = loadNotes();
+      const saved = notes[t.trade_id] || { myTag: "", myExitR: "", note: t.personal_note || "" };
+      const cr = t.criteria || {};
+      const dirTxt = t.direction === "LONG" ? "🟢 做多 LONG" : "🔴 做空 SHORT";
+      const defTxt = t.defense_success
+        ? "🏆 策略防守成功（盤中已達 +1.5R 保本觸發線）"
+        : (t.status !== "CLOSED" ? "⏳ 持倉追蹤中（尚未觸及 +1.5R）" : "❌ 未達 +1.5R 保本標準即出場");
+
+      // Compute normalized position on Price Ladder (-1R SL to +TP R)
+      const maxScale = Math.max(t.rr_target || 3.5, t.mfe_r || 0, 2.0);
+      const posPct = r => Math.max(2, Math.min(98, ((r + 1.0) / (maxScale + 1.0)) * 100));
+
+      $("detailPane").innerHTML = `
+        <div class="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-[var(--card-border)]">
+          <div>
+            <div class="font-bold text-sm flex flex-wrap items-center gap-1.5">
+              <span>${dirTxt}</span>
+              <span class="font-mono text-xs text-[var(--muted-foreground)]">[${t.tf}]</span>
+              <span class="${exitBadgeClass(t.exit_reason)} text-xs px-2 py-0.5 rounded font-semibold">${t.exit_label}</span>
+            </div>
+            <div class="text-[var(--muted-foreground)] mt-0.5">${t.engine_name}</div>
+            <div class="font-mono text-[var(--muted-foreground)] mt-0.5">開單 ${t.entry_time_tpe} → 離場 ${t.exit_time_tpe} (台北)</div>
+          </div>
+          ${t.engine_id === "manual" ? `<button id="btnDelManual" class="pill-err px-2 py-1 rounded cursor-pointer font-semibold">🗑 刪除</button>` : ""}
+        </div>
+
+        <!-- Defense Verdict Banner -->
+        <div class="${t.defense_success ? "pill-ok" : (t.status !== "CLOSED" ? "pill-warn" : "pill-err")} rounded-lg p-2.5 font-semibold">
+          <div>${defTxt}</div>
+          <div class="font-mono font-normal opacity-90 mt-1">
+            最高浮盈 MFE：+${Number(t.mfe_r || 0).toFixed(2)}R ｜ 最大浮虧 MAE：-${Number(t.mae_r || 0).toFixed(2)}R ｜ 實得：${t.r_mult >= 0 ? "+" : ""}${Number(t.r_mult).toFixed(2)}R (${fmtUSD(t.pnl_pts * acct.ptVal)})
+          </div>
+        </div>
+
+        <!-- Price Ladder Visual -->
+        <div class="rounded-lg bg-[var(--card)] border border-[var(--card-border)] p-3 space-y-2">
+          <div class="flex justify-between font-mono tabular text-xs">
+            <span>SL ${t.sl_px}</span>
+            <span>進 ${t.entry_px}</span>
+            <span style="color:var(--primary)">保本 +1.5R (${t.be_trigger_px})</span>
+            <span style="color:var(--success)">TP ${t.tp_px}</span>
+          </div>
+          <div class="relative h-3 rounded-full bg-[var(--background)] border border-[var(--card-border)]">
+            <!-- Entry tick -->
+            <div title="進場 0R" class="absolute top-0 bottom-0 w-0.5 bg-[var(--foreground)]" style="left:${posPct(0)}%"></div>
+            <!-- +1.5R BE Trigger tick -->
+            <div title="+1.5R 保本觸發線" class="absolute top-0 bottom-0 w-1" style="left:${posPct(1.5)}%; background:var(--primary)"></div>
+            <!-- MFE peak bar -->
+            <div title="最高浮盈 +${t.mfe_r}R" class="absolute top-0.5 bottom-0.5 rounded-r" style="left:${posPct(0)}%; width:${Math.max(1, posPct(t.mfe_r) - posPct(0))}%; background:color-mix(in srgb, var(--success) 38%, transparent)"></div>
+            <!-- Actual Exit Dot -->
+            <div title="實際出場 ${t.r_mult}R" class="absolute -top-0.5 w-3.5 h-3.5 rounded-full border-2 border-[var(--card)]" style="left:calc(${posPct(t.r_mult)}% - 7px); background:${t.exit_reason === "TP" ? "var(--success)" : t.exit_reason === "BE" ? "var(--primary)" : "var(--error)"}"></div>
+          </div>
+          <div class="flex justify-between text-[var(--muted-foreground)] font-mono tabular">
+            <span>風險 ${t.risk_pts} 點 (${fmtUSD(-t.risk_pts * acct.ptVal).replace("+$", "$")})</span>
+            <span>實際出場價：${t.exit_px}</span>
+          </div>
+        </div>
+
+        <!-- Full 8-Point Entry Criteria (判斷標準) -->
+        <div class="rounded-lg bg-[var(--card)] border border-[var(--card-border)] p-3 space-y-1.5">
+          <div class="font-bold text-[var(--foreground)] pb-1 border-b border-[var(--card-border)]">🔍 本單開單判斷標準（進場依據）</div>
+          <div class="grid grid-cols-1 gap-1.5">
+            <div><span class="text-[var(--muted-foreground)]">① 流動性池：</span><span class="font-medium">${cr.liquidity || "-"}</span></div>
+            <div><span class="text-[var(--muted-foreground)]">② SMT 背離：</span><span class="font-medium">${cr.smt || "-"}</span></div>
+            <div><span class="text-[var(--muted-foreground)]">③ ICT 確認：</span><span class="font-semibold" style="color:var(--primary)">${cr.ict_confirm || "-"}</span></div>
+            <div><span class="text-[var(--muted-foreground)]">④ 進場方式：</span><span>${cr.entry_method || "-"}</span></div>
+            <div><span class="text-[var(--muted-foreground)]">⑤ 時段分級：</span><span>${cr.session || ""}｜${cr.session_grade || "-"}</span></div>
+            <div><span class="text-[var(--muted-foreground)]">⑥ 20日大勢：</span><span>${cr.dr20_bias || "-"}</span></div>
+            <div><span class="text-[var(--muted-foreground)]">⑦ 午夜 PO3：</span><span>${cr.po3_zone || "-"}</span></div>
+            <div><span class="text-[var(--muted-foreground)]">⑧ 停損風控：</span><span>${cr.sl_rule || "-"} (ATR ${cr.atr_pts || "-"})</span></div>
+          </div>
+        </div>
+
+        <!-- Personal Execution Tag & Notes (Saved in Browser) -->
+        <div class="rounded-lg bg-[var(--card)] border border-[var(--card-border)] p-3 space-y-2">
+          <div class="font-bold">✍️ 我的實際執行標記（止盈看個人・可自由紀錄）</div>
+          <div class="grid grid-cols-2 gap-2">
+            <select id="myTagSel" class="bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">
+              <option value="" ${saved.myTag === "" ? "selected" : ""}>未標記（依系統結果）</option>
+              <option value="個人手動止盈 ✅" ${saved.myTag === "個人手動止盈 ✅" ? "selected" : ""}>✅ 個人手動止盈離場</option>
+              <option value="套保本打保本離場 🛡" ${saved.myTag === "套保本打保本離場 🛡" ? "selected" : ""}>🛡 套保本打保本離場</option>
+              <option value="實際止損離場 🛑" ${saved.myTag === "實際止損離場 🛑" ? "selected" : ""}>🛑 實際止損離場</option>
+              <option value="未跟單（純觀察）👀" ${saved.myTag === "未跟單（純觀察）👀" ? "selected" : ""}>👀 未跟單（純觀察）</option>
+            </select>
+            <input id="myExitRIn" type="text" value="${saved.myExitR || ""}" placeholder="個人實得 R (例 +2.2R)" class="bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs font-mono" />
+          </div>
+          <textarea id="myNoteIn" rows="2" placeholder="記錄心得：例如為何提前止盈、盤感、是否嚴格執行套保本..." class="w-full bg-[var(--background)] border border-[var(--border)] rounded-lg px-2 py-1.5 text-xs">${saved.note || ""}</textarea>
+          <div class="flex items-center justify-between">
+            <span id="saveToast" class="text-xs" style="color:var(--success)"></span>
+            <button id="btnSaveNote" class="px-3 py-1.5 rounded-lg font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">💾 儲存個人標記</button>
+          </div>
+        </div>
+      `;
+
+      $("btnSaveNote").addEventListener("click", () => {
+        const allN = loadNotes();
+        const myTag = $("myTagSel").value;
+        const myExitR = $("myExitRIn").value.trim();
+        const note = $("myNoteIn").value.trim();
+        if (!myTag && !myExitR && !note) delete allN[t.trade_id];
+        else allN[t.trade_id] = { myTag, myExitR, note };
+        saveNotes(allN);
+        $("saveToast").textContent = "✅ 已儲存至本機日誌！";
+        setTimeout(() => { if ($("saveToast")) $("saveToast").textContent = ""; }, 2000);
+        renderAll();
+      });
+
+      if ($("btnDelManual")) {
+        $("btnDelManual").addEventListener("click", () => {
+          const arr = loadManualTrades().filter(x => x.trade_id !== t.trade_id);
+          saveManualTrades(arr);
+          selectedTradeId = null;
+          renderAll();
+        });
+      }
+    }
+
+    function exportCsv() {
+      const list = getFilteredTrades();
+      const notes = loadNotes();
+      const cols = ["單號","策略","週期","台北開單時間","方向","保本達標成功","最終離場結果","進場價","停損SL","保本觸發+1.5R","目標TP","出場價","最高浮盈MFE_R","實得R","淨點數","流動性池","SMT背離","ICT確認","時段分級","個人標記","個人筆記"];
+      const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const lines = [cols.map(esc).join(",")];
+      for (const t of list) {
+        const nObj = notes[t.trade_id] || {};
+        lines.push([
+          t.trade_id, t.engine_name, t.tf, t.entry_time_tpe, t.direction,
+          t.defense_success ? "成功(達保本)" : "未達保本", t.exit_label,
+          t.entry_px, t.sl_px, t.be_trigger_px, t.tp_px, t.exit_px,
+          t.mfe_r, t.r_mult, t.pnl_pts,
+          t.criteria?.liquidity, t.criteria?.smt, t.criteria?.ict_confirm, t.criteria?.session_grade,
+          nObj.myTag || "", nObj.note || ""
+        ].map(esc).join(","));
+      }
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `nq_smt_trade_journal_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+    }
+
+    function renderAll() {
+      $("subHeader").textContent = `最後自動同步：${payloadData.updated_tpe || "-"} ｜ 規則：${payloadData.success_rule || "達 +1.5R 保本即算成功防守"}`;
+      renderAccountButtons();
+      renderEngineTabs();
+      const list = getFilteredTrades();
+      renderScoreboard(list);
+      renderTable(list);
+    }
+
+    // Bind controls
+    document.querySelectorAll("#acctBtns button").forEach(b => b.addEventListener("click", () => { activeAcct = b.dataset.acct; renderAll(); }));
+    document.querySelectorAll("#outcomeFilters button").forEach(b => b.addEventListener("click", () => { activeOutcome = b.dataset.f; renderAll(); }));
+    $("dirFilter").addEventListener("change", e => { activeDir = e.target.value; renderAll(); });
+    $("searchBox").addEventListener("input", e => { searchTerm = e.target.value.trim(); renderAll(); });
+    $("btnExportCsv").addEventListener("click", exportCsv);
+
+    // Modal handlers
+    $("btnAddTrade").addEventListener("click", () => $("addModal").classList.remove("hidden"));
+    $("btnCloseModal").addEventListener("click", () => $("addModal").classList.add("hidden"));
+    $("btnCancelModal").addEventListener("click", () => $("addModal").classList.add("hidden"));
+    $("manualForm").addEventListener("submit", e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const dir = fd.get("direction");
+      const ep = parseFloat(fd.get("entry_px"));
+      const sl = parseFloat(fd.get("sl_px"));
+      const xp = parseFloat(fd.get("exit_px"));
+      const risk = Math.max(1, Math.abs(ep - sl));
+      const pnlPts = dir === "LONG" ? (xp - ep) : (ep - xp);
+      const rMult = pnlPts / risk;
+      const reason = fd.get("exit_reason");
+      const beHit = fd.get("be_reached") === "true" || reason === "TP" || reason === "BE" || reason === "TIME_BE";
+      const labelMap = {
+        TP: "✅ 止盈離場 (TP)",
+        BE: "🛡 打保本離場 (BE·成功防守)",
+        SL: "🛑 止損離場 (SL)",
+        TIME_BE: "⏱ 時間出場 (已達保本)",
+        TIME_LOSS: "⏱ 時間出場 (虧損)"
+      };
+      const nowStr = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Taipei" }).slice(0, 16);
+      const tr = {
+        trade_id: "MANUAL-" + Date.now(),
+        engine_id: "manual",
+        engine_name: "📝 個人手動實盤紀錄",
+        tf: fd.get("tf"),
+        direction: dir,
+        status: "CLOSED",
+        entry_time_tpe: nowStr,
+        exit_time_tpe: nowStr,
+        entry_px: ep,
+        sl_px: sl,
+        be_trigger_px: Number((dir === "LONG" ? ep + risk * 1.5 : ep - risk * 1.5).toFixed(2)),
+        tp_px: Number((dir === "LONG" ? ep + risk * 3.5 : ep - risk * 3.5).toFixed(2)),
+        exit_px: xp,
+        risk_pts: Number(risk.toFixed(2)),
+        rr_target: 3.5,
+        be_target_r: 1.5,
+        be_reached: beHit,
+        defense_success: beHit,
+        exit_reason: reason,
+        exit_label: labelMap[reason] || reason,
+        mfe_r: parseFloat(fd.get("mfe_r") || "0"),
+        mae_r: 0,
+        pnl_pts: Number(pnlPts.toFixed(2)),
+        r_mult: Number(rMult.toFixed(2)),
+        personal_note: fd.get("note") || "",
+        criteria: {
+          liquidity: "手動實盤確認流動性位",
+          smt: fd.get("smt"),
+          ict_confirm: fd.get("ict_confirm"),
+          entry_method: "個人實盤下單",
+          session: "實盤手動",
+          session_grade: fd.get("session_grade"),
+          dr20_bias: "-",
+          po3_zone: "-",
+          atr_pts: "-",
+          sl_rule: `風險 ${risk.toFixed(1)} 點`
+        }
+      };
+      const arr = loadManualTrades();
+      arr.unshift(tr);
+      saveManualTrades(arr);
+      selectedTradeId = tr.trade_id;
+      $("addModal").classList.add("hidden");
+      e.target.reset();
+      renderAll();
+    });
+
+    window.addEventListener("themechange", () => renderAll());
+
+    // Support both embedded artifact mode AND live GitHub Pages JSON fetch mode!
+    if (payloadData && payloadData.trades) {
+      renderAll();
+    } else {
+      fetch("./journal_data.json?t=" + Date.now())
+        .then(r => r.json())
+        .then(d => { payloadData = d; renderAll(); })
+        .catch(() => { $("subHeader").textContent = "載入交易日誌資料失敗，請稍後重整。"; });
+    }
+  </script>
+</body>
+</html>
