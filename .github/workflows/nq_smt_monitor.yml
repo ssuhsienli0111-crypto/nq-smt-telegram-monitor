@@ -1,0 +1,71 @@
+name: NQ SMT 24/5 15-Second Live Relay Monitor
+
+on:
+  schedule:
+    # Runs every 5 minutes, 24 hours a day across CME Globex Mon-Fri + Sunday open (UTC)
+    # Inside each 5-minute job, monitor.py polls live NQ/ES/YM every 15 seconds (270s relay)
+    - cron: '*/5 * * * 1-5'
+    - cron: '*/5 22-23 * * 0'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Run mode (relay = 15s live loop, test = send V3 status brief, once = single check)'
+        required: true
+        default: 'relay'
+        type: choice
+        options:
+          - relay
+          - test
+          - once
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nq-smt-live-relay
+  cancel-in-progress: false
+
+jobs:
+  relay-nq-smt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -q -r requirements.txt
+
+      - name: Run V3 15-Second Live Relay Monitor
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
+        run: |
+          MODE="${{ github.event.inputs.mode || 'relay' }}"
+          if [ "$MODE" = "test" ]; then
+            python3 monitor.py --test-telegram
+          elif [ "$MODE" = "once" ]; then
+            python3 monitor.py --once --notify
+          else
+            python3 monitor.py --relay --duration 270 --interval 15 --notify
+          fi
+
+      - name: Persist monitor state (only when signal/position changes)
+        if: always()
+        run: |
+          git config user.name "NQ SMT Monitor Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add monitor_state.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update NQ SMT V3 position/signal state [skip ci]"
+            git pull --rebase origin main || true
+            git push origin main
+          else
+            echo "No state changes — skipping commit."
+          fi

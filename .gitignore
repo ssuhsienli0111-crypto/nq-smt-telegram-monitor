@@ -1,0 +1,8 @@
+.telegram_secret
+.telegram_chat_ids
+telegram_config.json
+.env
+.env.*
+__pycache__/
+*.pyc
+.DS_Store
