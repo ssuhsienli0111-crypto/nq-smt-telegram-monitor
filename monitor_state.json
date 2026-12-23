@@ -1,7 +1,15 @@
 {
   "active_position": null,
-  "last_prealert_bar": "",
+  "last_1m_prealert_epoch": 1798018208,
+  "last_prealert_bar": "1m 狙擊 iFVG/CISD (4.0R)|2026-12-23 04:20 ET|PRE_ALERT_SHORT",
   "last_signal_bar": "",
   "notified_subscriber_hashes": [],
-  "pending_prealert": null
+  "pending_prealert": {
+    "created_epoch": 1798018208,
+    "created_time": "2026-12-23 17:30:08 台北時間",
+    "direction": "SHORT",
+    "engine": "1m 狙擊 iFVG/CISD (4.0R)",
+    "expire_min": 8.0,
+    "ref_level": 27875.25
+  }
 }
