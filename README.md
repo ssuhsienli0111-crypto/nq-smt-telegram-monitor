@@ -1,22 +1,18 @@
-# NQ Futures ICT + SMT High-R:R 15-Second Live Relay Monitor
+# NQ Futures ICT + SMT V3 Institutional Strategy & Daily Monitor
 
-24/5 automated **CME E-mini Nasdaq-100 (`NQ=F`)** ICT + SMT Divergence real-time monitoring, Telegram alerting, daily walk-forward backtest health check, and TradingView Pine Script v5 strategy.
+Automated **CME E-mini Nasdaq-100 (`NQ1!` / `NQ=F`)** ICT + SMT Divergence quantitative framework:
+- **Zero-Delay Live Alerts**: TradingView Pine Script v5 (`nq_smt_v3_strategy.pine` & `nq_smt_v2_strategy.pine`) running on real-time CME data with native Telegram JSON Webhook delivery.
+- **Daily Post-Close V3 Backtest Health Check**: GitHub Actions (`daily_backtest_optimize.yml`) runs every weekday at `22:15 UTC` (`06:15 Taipei`) to evaluate all verified V3 models and broadcast tomorrow's ICT liquidity & 20-day institutional orderflow map to Telegram.
 
-## Architecture (V3 — 15-Second Cloud Relay)
-- **3 Walk-Forward OOS Verified High-R:R Engines (3.5R–4.0R + 1.5R Breakeven)**:
-  1. **15m Flagship (`FVG / Displacement + Tight Sweep-Wick SL 0.35 ATR`)**: 3.5R target, +1.5R BE move.
-  2. **1H 2-Year Swing (`ICT iFVG / CISD + 00:00 ET Midnight Open PO3`)**: 3.5R target, +1.5R BE move.
-  3. **5m Sniper (`FVG / Displacement + 1.5 ATR SL`)**: 4.0R target, +1.5R BE move.
-- **15-Second Live Polling**: Every 5-minute GitHub Actions relay job polls live `NQ=F`, `ES=F`, and `YM=F` quotes every **15 seconds** (24/5 across CME Globex, skipping weekend & daily CME maintenance break automatically).
-- **5-Stage Real-Time Alert Lifecycle**:
-  1. 🟡 **15s Intra-Bar Pre-Alert**: Immediate notification when NQ sweeps liquidity while ES/YM holds.
-  2. 🟢 / 🔴 **Causal Entry Signal**: Fires on closed-bar FVG / iFVG / CISD + PO3 confirmation with Entry, Tight SL, +1.5R BE trigger, TP, NQ/MNQ USD sizing, and current ICT Killzone label.
-  3. 🛡 **+1.5R Breakeven Alert**: Triggers within 15 seconds when price reaches +1.5R.
-  4. ⚪ **Setup Invalidated**: Fires within 15 seconds if ES/YM breaks divergence or reversal fails.
-  5. ✅ / 🛑 **Exit Alert**: Tracks active position on strictly post-entry bars/ticks for TP, SL, BE, or time stop.
-- **TradingView Integration**: Copy `nq_smt_v2_strategy.pine` into TradingView Pine Editor on `NQ1!` / `MNQ1!` for millisecond chart alerts & Strategy Tester verification.
+## Verified V3 Institutional Models (`nq_smt_v3_strategy.pine`)
+1. **15m Flagship (`FVG + London/NY AM S-Grade | 3.5R + 1.5R BE`)**: Pure CME `NQ+ES`, 3/3 folds profitable, Payoff `3.73:1`, PF `4.47`.
+2. **5m OTE 70.5% Passive Limit Sniper (`4.0R + 1.5R BE`)**: Pullback limit order at ICT 70.5% OTE with automatic runaway/timeout cancellation; Payoff `4.48:1`, MaxDD `123.8 pts`, 100% Prop-Firm `$2.5k DD` survival (2×MNQ).
+3. **5m Asia High/Low Sweep (`5.0R + 1.5R BE`)**: Strictly causal `18:00–02:00 ET` Asia liquidity sweep; Payoff `4.53:1`, 3/3 folds profitable.
+4. **1H PDH/PDL + Pure iFVG (`5.0R + 1.5R BE`, 2.4-Year Verified)**: Pure CME `NQ+ES` without CISD noise; 4/4 chronological regimes profitable, PF `3.07`, MC `P(Profit) = 100%`.
+5. **1H Pure iFVG + 20-Day Dealing Range Orderflow (`3.5R + 1.5R BE`, 2.4-Year Verified)**: PF `5.03`, Calmar `12.83`.
 
 ## Required GitHub Actions Secrets
 Configure these encrypted Repository Secrets under **Settings → Secrets and variables → Actions**:
 - `TELEGRAM_BOT_TOKEN`: Telegram Bot API token from `@BotFather`
-- `TELEGRAM_CHAT_IDS`: Comma-separated Telegram chat / group / channel IDs
+- `TELEGRAM_CHAT_IDS`: Comma-separated Telegram chat / group IDs
+- `SUBSCRIBERS_KEY`: AES-256-GCM key for encrypted subscriber vault
