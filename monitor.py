@@ -97,7 +97,7 @@ def fetch_live_chart(symbol: str, interval: str = "15m", rng: str = "5d", retrie
                 "volume": q["volume"],
             }).dropna(subset=["open", "high", "low", "close"])
             df = df.set_index("timestamp").sort_index()
-            floor_rule = "15min" if interval == "15m" else ("h" if interval == "1h" else "5min")
+            floor_rule = {"1m": "1min", "5m": "5min", "15m": "15min", "1h": "h"}.get(interval, "5min")
             df.index = df.index.floor(floor_rule)
             df = df[~df.index.duplicated(keep="last")]
             return df, res["meta"]
@@ -523,59 +523,63 @@ def evaluate_engine(
     else:
         bull_conf = (bull_cisd or bull_ifvg) and (midnight_open is None or float(win_closed["nq_low"].min()) < midnight_open)
         bear_conf = (bear_cisd or bear_ifvg) and (midnight_open is None or float(win_closed["nq_high"].max()) > midnight_open)
-        conf_label = "ICT iFVG/CISD + PO3"
+        conf_label = "ICT iFVG/CISD + PO3" if midnight_open is not None else "ICT iFVG/CISD"
 
-    def calc_risk(direction: int, wick_min: float, wick_max: float) -> float:
+    def calc_risk(direction: int, wick_min: float, wick_max: float) -> Tuple[float, bool]:
         if sl_mode == "wick":
-            r = ((nq_price - wick_min) if direction == 1 else (wick_max - nq_price)) + atr * sl_buf_atr
-            return float(np.clip(r, min_risk_pts, atr * 3.0))
-        return max(min_risk_pts, atr * sl_buf_atr)
+            raw = ((nq_price - wick_min) if direction == 1 else (wick_max - nq_price)) + atr * sl_buf_atr
+            if raw > atr * 3.0:
+                return float(atr * 3.0), False
+            return float(max(min_risk_pts, raw)), True
+        return float(max(min_risk_pts, atr * sl_buf_atr)), True
 
     status = "WATCHING"
     signal_obj = None
 
     if bull_triad_closed and atr >= min_atr and bull_conf:
-        risk = calc_risk(1, float(win_closed["nq_low"].min()), float(win_closed["nq_high"].max()))
-        status = "ENTRY_LONG"
-        smt_desc = "NQ 掃低且 ES/YM 堅守" if bull_nq_sweep else "ES/YM 掃低且 NQ 強勢不破低"
-        signal_obj = {
-            "engine": engine_name,
-            "direction": "LONG",
-            "reason": f"三指數看多 SMT（{smt_desc}），收盤觸發 {conf_label}",
-            "entry": round(nq_price, 2),
-            "stop_loss": round(nq_price - risk, 2),
-            "be_trigger": round(nq_price + risk * be_r, 2),
-            "take_profit": round(nq_price + risk * rr_ratio, 2),
-            "risk_pts": round(risk, 2),
-            "rr_ratio": rr_ratio,
-            "be_r": be_r,
-            "risk_usd_nq": round(risk * 20, 0),
-            "risk_usd_mnq": round(risk * 2, 0),
-            "tp_usd_nq": round(risk * rr_ratio * 20, 0),
-            "tp_usd_mnq": round(risk * rr_ratio * 2, 0),
-        }
+        risk, risk_ok = calc_risk(1, float(win_closed["nq_low"].min()), float(win_closed["nq_high"].max()))
+        if risk_ok:
+            status = "ENTRY_LONG"
+            smt_desc = "NQ 掃低且 ES/YM 堅守" if bull_nq_sweep else "ES/YM 掃低且 NQ 強勢不破低"
+            signal_obj = {
+                "engine": engine_name,
+                "direction": "LONG",
+                "reason": f"三指數看多 SMT（{smt_desc}），收盤觸發 {conf_label}",
+                "entry": round(nq_price, 2),
+                "stop_loss": round(nq_price - risk, 2),
+                "be_trigger": round(nq_price + risk * be_r, 2),
+                "take_profit": round(nq_price + risk * rr_ratio, 2),
+                "risk_pts": round(risk, 2),
+                "rr_ratio": rr_ratio,
+                "be_r": be_r,
+                "risk_usd_nq": round(risk * 20, 0),
+                "risk_usd_mnq": round(risk * 2, 0),
+                "tp_usd_nq": round(risk * rr_ratio * 20, 0),
+                "tp_usd_mnq": round(risk * rr_ratio * 2, 0),
+            }
     elif bear_triad_closed and atr >= min_atr and bear_conf:
-        risk = calc_risk(-1, float(win_closed["nq_low"].min()), float(win_closed["nq_high"].max()))
-        status = "ENTRY_SHORT"
-        smt_desc = "NQ 掃高且 ES/YM 未過" if bear_nq_sweep else "ES/YM 掃高且 NQ 弱勢不過高"
-        signal_obj = {
-            "engine": engine_name,
-            "direction": "SHORT",
-            "reason": f"三指數看空 SMT（{smt_desc}），收盤觸發 {conf_label}",
-            "entry": round(nq_price, 2),
-            "stop_loss": round(nq_price + risk, 2),
-            "be_trigger": round(nq_price - risk * be_r, 2),
-            "take_profit": round(nq_price - risk * rr_ratio, 2),
-            "risk_pts": round(risk, 2),
-            "rr_ratio": rr_ratio,
-            "be_r": be_r,
-            "risk_usd_nq": round(risk * 20, 0),
-            "risk_usd_mnq": round(risk * 2, 0),
-            "tp_usd_nq": round(risk * rr_ratio * 20, 0),
-            "tp_usd_mnq": round(risk * rr_ratio * 2, 0),
-        }
+        risk, risk_ok = calc_risk(-1, float(win_closed["nq_low"].min()), float(win_closed["nq_high"].max()))
+        if risk_ok:
+            status = "ENTRY_SHORT"
+            smt_desc = "NQ 掃高且 ES/YM 未過" if bear_nq_sweep else "ES/YM 掃高且 NQ 弱勢不過高"
+            signal_obj = {
+                "engine": engine_name,
+                "direction": "SHORT",
+                "reason": f"三指數看空 SMT（{smt_desc}），收盤觸發 {conf_label}",
+                "entry": round(nq_price, 2),
+                "stop_loss": round(nq_price + risk, 2),
+                "be_trigger": round(nq_price - risk * be_r, 2),
+                "take_profit": round(nq_price - risk * rr_ratio, 2),
+                "risk_pts": round(risk, 2),
+                "rr_ratio": rr_ratio,
+                "be_r": be_r,
+                "risk_usd_nq": round(risk * 20, 0),
+                "risk_usd_mnq": round(risk * 2, 0),
+                "tp_usd_nq": round(risk * rr_ratio * 20, 0),
+                "tp_usd_mnq": round(risk * rr_ratio * 2, 0),
+            }
     elif bull_triad_live or bull_triad_closed:
-        risk = calc_risk(1, nq_wl_live, nq_wh_live)
+        risk, _ = calc_risk(1, nq_wl_live, nq_wh_live)
         status = "PRE_ALERT_LONG"
         lvl = nq_lrl if bull_triad_live else nq_rl
         smt_desc = f"NQ 掃破低點 {lvl:.2f} 且 ES/YM 堅守" if (live_bull_nq or bull_nq_sweep) else f"ES/YM 破低但 NQ 強勢守住 {lvl:.2f}"
@@ -590,7 +594,7 @@ def evaluate_engine(
             "prealert_bar": live_bar_ts if bull_triad_live else bar_ts,
         }
     elif bear_triad_live or bear_triad_closed:
-        risk = calc_risk(-1, nq_wl_live, nq_wh_live)
+        risk, _ = calc_risk(-1, nq_wl_live, nq_wh_live)
         status = "PRE_ALERT_SHORT"
         lvl = nq_lrh if bear_triad_live else nq_rh
         smt_desc = f"NQ 掃破高點 {lvl:.2f} 且 ES/YM 未過" if (live_bear_nq or bear_nq_sweep) else f"ES/YM 破高但 NQ 弱勢受阻 {lvl:.2f}"
@@ -628,24 +632,35 @@ def evaluate_engine(
 
 
 class LiveMarketFeed:
-    """Keeps 15m/1h frames cached across 15s ticks and refreshes them immediately on bar boundaries."""
+    """Polls 1m (2d) every 15s and refreshes 5m/15m/1h frames immediately on bar boundaries."""
 
     def __init__(self):
+        self.df5: Optional[pd.DataFrame] = None
         self.df15: Optional[pd.DataFrame] = None
         self.df1h: Optional[pd.DataFrame] = None
+        self.last_5m_bucket: Optional[Tuple[int, int]] = None
         self.last_15m_bucket: Optional[Tuple[int, int]] = None
         self.last_1h_bucket: Optional[Tuple[int, int]] = None
 
-    def fetch_snapshot(self, force_all: bool = False) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    def fetch_snapshot(self, force_all: bool = False) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
         now_utc = datetime.now(timezone.utc)
+        b5 = (now_utc.hour, now_utc.minute // 5)
         b15 = (now_utc.hour, now_utc.minute // 15)
         b1h = (now_utc.day, now_utc.hour)
 
-        # Always fetch lightweight 5m (2d) + real-time meta price (~0.12s total)
-        nq5, meta_nq = fetch_live_chart("NQ=F", "5m", "2d")
-        es5, _ = fetch_live_chart("ES=F", "5m", "2d")
-        ym5, _ = fetch_live_chart("YM=F", "5m", "2d")
-        df5 = align_data(nq5, es5, ym5)
+        # Always fetch ultra-fast 1m (2d, ~1500 bars) + live regularMarketPrice (~0.15s total)
+        nq1, meta_nq = fetch_live_chart("NQ=F", "1m", "2d")
+        es1, _ = fetch_live_chart("ES=F", "1m", "2d")
+        ym1, _ = fetch_live_chart("YM=F", "1m", "2d")
+        df1 = align_data(nq1, es1, ym1)
+
+        need_5m = force_all or self.df5 is None or (b5 != self.last_5m_bucket and now_utc.second >= 4)
+        if need_5m:
+            nq5, _ = fetch_live_chart("NQ=F", "5m", "2d")
+            es5, _ = fetch_live_chart("ES=F", "5m", "2d")
+            ym5, _ = fetch_live_chart("YM=F", "5m", "2d")
+            self.df5 = align_data(nq5, es5, ym5)
+            self.last_5m_bucket = b5
 
         need_15m = force_all or self.df15 is None or (b15 != self.last_15m_bucket and now_utc.second >= 4)
         if need_15m:
@@ -663,7 +678,15 @@ class LiveMarketFeed:
             self.df1h = align_data(nq1h, es1h, ym1h)
             self.last_1h_bucket = b1h
 
-        return df5, self.df15, self.df1h, meta_nq
+        return df1, self.df5, self.df15, self.df1h, meta_nq
+
+
+ENGINE_TIMING = {
+    "1H 波段 iFVG/CISD+PO3 (3.5R)": {"max_hold_hrs": 36.0, "expire_min": 90.0},
+    "15m 旗艦 FVG 極窄停損 (3.5R)": {"max_hold_hrs": 10.0, "expire_min": 30.0},
+    "5m 狙擊 FVG (4.0R)": {"max_hold_hrs": 6.0, "expire_min": 20.0},
+    "1m 狙擊 iFVG/CISD (4.0R)": {"max_hold_hrs": 1.5, "expire_min": 8.0},
+}
 
 
 def analyze_live_state(
@@ -673,24 +696,24 @@ def analyze_live_state(
     force_all: bool = False,
 ) -> Dict:
     feed = feed or LiveMarketFeed()
-    df5, df15, df1h, meta_nq = feed.fetch_snapshot(force_all=force_all)
+    df1, df5, df15, df1h, meta_nq = feed.fetch_snapshot(force_all=force_all)
 
     now_utc = datetime.now(timezone.utc)
     now_et = pd.Timestamp(now_utc).tz_convert("America/New_York")
     now_tpe = pd.Timestamp(now_utc).tz_convert("Asia/Taipei")
     kz_label, is_prime_kz = classify_killzone(now_et)
 
-    nq_price = float(meta_nq.get("regularMarketPrice") or df5["nq_close"].iloc[-1])
+    nq_price = float(meta_nq.get("regularMarketPrice") or df1["nq_close"].iloc[-1])
     nq_prev = float(meta_nq.get("previousClose") or meta_nq.get("chartPreviousClose") or nq_price)
     nq_chg = (nq_price - nq_prev) / nq_prev * 100
     sess_levels = compute_session_levels(df15)
 
-    # Live forming 5m extremes for real-time sweep detection
-    cur5 = df5.iloc[-1]
-    live_nq_hi = max(nq_price, float(cur5["nq_high"]))
-    live_nq_lo = min(nq_price, float(cur5["nq_low"]))
-    live_es_hi, live_es_lo = float(cur5["es_high"]), float(cur5["es_low"])
-    live_ym_hi, live_ym_lo = float(cur5["ym_high"]), float(cur5["ym_low"])
+    # Live forming 1m extremes for real-time sweep detection
+    cur1 = df1.iloc[-1]
+    live_nq_hi = max(nq_price, float(cur1["nq_high"]))
+    live_nq_lo = min(nq_price, float(cur1["nq_low"]))
+    live_es_hi, live_es_lo = float(cur1["es_high"]), float(cur1["es_low"])
+    live_ym_hi, live_ym_lo = float(cur1["ym_high"]), float(cur1["ym_low"])
 
     live_kw = dict(
         live_nq_hi=live_nq_hi, live_nq_lo=live_nq_lo,
@@ -698,26 +721,34 @@ def analyze_live_state(
         live_ym_hi=live_ym_hi, live_ym_lo=live_ym_lo,
     )
 
-    e_15m = evaluate_engine(
-        df15, nq_price, "15m 三指數 FVG 極窄停損 (3.5R)",
-        lookback=48, sweep_win=3, min_atr=12.0, sl_mode="wick", sl_buf_atr=0.35,
-        rr_ratio=3.5, be_r=1.5, min_risk_pts=18.0, require_ym=True, mode="fvg_close",
-        **live_kw,
-    )
+    # All 4 engines synced 1:1 with TradingView Pine Script V2.1 (Auto 1m/5m/15m/1H)
     e_1h = evaluate_engine(
-        df1h, nq_price, "1H iFVG/CISD+PO3 波段王 (3.5R)",
+        df1h, nq_price, "1H 波段 iFVG/CISD+PO3 (3.5R)",
         lookback=24, sweep_win=4, min_atr=25.0, sl_mode="wick", sl_buf_atr=0.35,
         rr_ratio=3.5, be_r=1.5, min_risk_pts=30.0, require_ym=True, mode="cisd_or_ifvg",
         midnight_open=sess_levels["midnight_open"], **live_kw,
     )
+    e_15m = evaluate_engine(
+        df15, nq_price, "15m 旗艦 FVG 極窄停損 (3.5R)",
+        lookback=48, sweep_win=3, min_atr=12.0, sl_mode="wick", sl_buf_atr=0.35,
+        rr_ratio=3.5, be_r=1.5, min_risk_pts=18.0, require_ym=True, mode="fvg_close",
+        **live_kw,
+    )
     e_5m = evaluate_engine(
-        df5, nq_price, "5m 三指數 FVG 狙擊手 (4.0R)",
-        lookback=144, sweep_win=6, min_atr=8.0, sl_mode="atr", sl_buf_atr=1.5,
+        df5, nq_price, "5m 狙擊 FVG (4.0R)",
+        lookback=144, sweep_win=6, min_atr=8.0, sl_mode="atr", sl_buf_atr=1.50,
         rr_ratio=4.0, be_r=1.5, min_risk_pts=12.0, require_ym=True, mode="fvg_close",
         **live_kw,
     )
+    e_1m = evaluate_engine(
+        df1, nq_price, "1m 狙擊 iFVG/CISD (4.0R)",
+        lookback=120, sweep_win=10, min_atr=5.0, sl_mode="wick", sl_buf_atr=0.50,
+        rr_ratio=4.0, be_r=1.5, min_risk_pts=8.0, require_ym=True, mode="cisd_or_ifvg",
+        midnight_open=None, **live_kw,
+    )
 
-    engines = [e_1h, e_15m, e_5m]
+    # Priority: higher timeframe ENTRY first (1H > 15m > 5m > 1m), else PRE_ALERT
+    engines = [e_1h, e_15m, e_5m, e_1m]
     primary = e_15m
     for eng in engines:
         if eng["status"] in ("ENTRY_LONG", "ENTRY_SHORT"):
@@ -735,14 +766,14 @@ def analyze_live_state(
     if price_below is not None and nq_price <= price_below:
         price_alerts.append(f"NQ 跌破低價警戒線 {price_below:.2f}（現價 {nq_price:.2f}）")
 
-    # Save recent 5m bars (epoch, high, low) for strictly post-entry exit checking
-    recent_5m = [
+    # Save recent 1m bars (epoch, high, low) for ultra-precise post-entry TP/SL/BE checking
+    recent_1m = [
         {
             "epoch": int(ts.timestamp()),
             "high": float(row["nq_high"]),
             "low": float(row["nq_low"]),
         }
-        for ts, row in df5.tail(6).iterrows()
+        for ts, row in df1.tail(20).iterrows()
     ]
 
     return {
@@ -753,9 +784,9 @@ def analyze_live_state(
         "is_prime_kz": is_prime_kz,
         "nq": {"price": round(nq_price, 2), "chg_pct": round(nq_chg, 2)},
         "session_levels": sess_levels,
-        "recent_5m": recent_5m,
+        "recent_1m": recent_1m,
         "primary": primary,
-        "engines": {"15m": e_15m, "1h": e_1h, "5m": e_5m},
+        "engines": {"1h": e_1h, "15m": e_15m, "5m": e_5m, "1m": e_1m},
         "price_alerts": price_alerts,
     }
 
@@ -772,20 +803,21 @@ def process_and_notify(
     slv = state["session_levels"]
     kz = state["killzone"]
 
-    # 1) Active Position Lifecycle: strictly post-entry bars + live 15-second tick
+    # 1) Active Position Lifecycle: strictly post-entry 1m bars + live 15-second tick
     pos = st.get("active_position")
     if pos:
         d = pos["direction"]
         cur_sl = pos["stop_loss"]
         be_moved = pos.get("be_moved", False)
         entry_ep = pos["entry_epoch"]
+        max_hold_hrs = float(pos.get("max_hold_hrs", 10.0))
         elapsed_sec = state["timestamp_epoch"] - entry_ep
         elapsed_hrs = elapsed_sec / 3600.0
 
-        # Strictly only inspect ticks/bars AFTER entry_epoch (never pre-entry wicks!)
+        # Strictly only inspect ticks/1m-bars AFTER entry_epoch (zero pre-entry wick false exits!)
         hi = nq
         lo = nq
-        for b in state.get("recent_5m", []):
+        for b in state.get("recent_1m", []):
             if b["epoch"] >= entry_ep:
                 hi = max(hi, b["high"])
                 lo = min(lo, b["low"])
@@ -807,6 +839,7 @@ def process_and_notify(
                     msg = (
                         f"<b>🛡 NQ 移動保本通知｜已達 +{pos.get('be_r', 1.5)}R！</b>\n"
                         f"⏰ {state['timestamp_tpe']}｜{kz}\n"
+                        f"📊 引擎：{pos.get('engine', 'ICT SMT V3.1')}\n"
                         f"━━━━━━━━━━━━━━\n"
                         f"📌 方向：<b>做多 LONG</b>（進場 <code>{pos['entry']:.2f}</code>）\n"
                         f"📈 NQ 現價：<code>{nq:.2f}</code>\n"
@@ -816,7 +849,7 @@ def process_and_notify(
                     if notify:
                         send_telegram_message(msg, st=st, cached_cids=cached_cids)
                     events.append("BE_MOVED:LONG")
-                elif elapsed_hrs >= 10.0:
+                elif elapsed_hrs >= max_hold_hrs:
                     exit_reason, exit_price = "TIME 時間出場 ⏱", nq
             else:
                 if hi >= cur_sl:
@@ -831,6 +864,7 @@ def process_and_notify(
                     msg = (
                         f"<b>🛡 NQ 移動保本通知｜已達 +{pos.get('be_r', 1.5)}R！</b>\n"
                         f"⏰ {state['timestamp_tpe']}｜{kz}\n"
+                        f"📊 引擎：{pos.get('engine', 'ICT SMT V3.1')}\n"
                         f"━━━━━━━━━━━━━━\n"
                         f"📌 方向：<b>做空 SHORT</b>（進場 <code>{pos['entry']:.2f}</code>）\n"
                         f"📉 NQ 現價：<code>{nq:.2f}</code>\n"
@@ -840,44 +874,46 @@ def process_and_notify(
                     if notify:
                         send_telegram_message(msg, st=st, cached_cids=cached_cids)
                     events.append("BE_MOVED:SHORT")
-                elif elapsed_hrs >= 10.0:
+                elif elapsed_hrs >= max_hold_hrs:
                     exit_reason, exit_price = "TIME 時間出場 ⏱", nq
 
         if exit_reason:
             pnl_pts = ((exit_price - pos["entry"]) if d == "LONG" else (pos["entry"] - exit_price)) - 0.75
             icon = "✅" if pnl_pts > 0 else ("🛡" if abs(pnl_pts) < 2 else "🛑")
+            dur_str = f"{elapsed_sec/60.0:.0f} 分鐘" if elapsed_hrs < 1.0 else f"{elapsed_hrs:.1f} 小時"
             msg = (
                 f"<b>{icon} NQ 出場通知｜{exit_reason}</b>\n"
                 f"⏰ {state['timestamp_tpe']}｜{kz}\n"
                 f"━━━━━━━━━━━━━━\n"
-                f"📊 引擎：{pos.get('engine', 'ICT SMT V3')}\n"
+                f"📊 引擎：{pos.get('engine', 'ICT SMT V3.1')}\n"
                 f"📌 方向：<b>{'做多 LONG' if d == 'LONG' else '做空 SHORT'}</b>\n"
                 f"🔹 進場價：<code>{pos['entry']:.2f}</code> → 🔸 出場價：<code>{exit_price:.2f}</code>\n"
                 f"💵 淨損益：<b>{pnl_pts:+.2f} 點</b>\n"
                 f"   • 1口 NQ ：<b>${pnl_pts*20:+,.0f}</b>\n"
                 f"   • 1口 MNQ：<b>${pnl_pts*2:+,.0f}</b>\n"
-                f"⏱ 持倉時間：{elapsed_hrs:.1f} 小時"
+                f"⏱ 持倉時間：{dur_str}"
             )
             if notify:
                 send_telegram_message(msg, st=st, cached_cids=cached_cids)
             events.append(f"EXIT:{exit_reason}:{pnl_pts:+.1f}pts")
             st["active_position"] = None
 
-    # 2) New High-R:R Entry Signal (causal closed-bar confirmed)
+    # 2) New High-R:R Entry Signal (causal closed-bar confirmed across 1H / 15m / 5m / 1m)
     if st.get("active_position") is None and pri["status"] in ("ENTRY_LONG", "ENTRY_SHORT"):
         bar_key = f"{pri['engine']}|{pri['bar_time']}|{pri['status']}"
         if st.get("last_signal_bar") != bar_key:
             sig = pri["signal"]
+            timing = ENGINE_TIMING.get(sig["engine"], {"max_hold_hrs": 10.0, "expire_min": 30.0})
             is_long = sig["direction"] == "LONG"
             icon = "🟢" if is_long else "🔴"
             dir_zh = "做多 LONG" if is_long else "做空 SHORT"
-            kz_note = "（⭐⭐⭐ A+ 黃金時段｜回測 PF 2.8–5.2）" if state["is_prime_kz"] else "（⚠️ B 級非高峰時段｜建議減半倉位）"
+            kz_note = "（⭐⭐⭐ A+ 黃金時段｜高盈虧比共振）" if state["is_prime_kz"] else "（⚠️ B 級非高峰時段｜建議減半倉位）"
             msg = (
                 f"<b>{icon} NQ 高盈虧比進場｜{dir_zh}（{sig['rr_ratio']}R）</b>\n"
                 f"⏰ {state['timestamp_tpe']}\n"
                 f"🕒 時段：{kz}\n"
                 f"🏅 等級：{kz_note}\n"
-                f"📊 引擎：{sig['engine']}\n"
+                f"📊 引擎：<b>{sig['engine']}</b>\n"
                 f"━━━━━━━━━━━━━━\n"
                 f"📌 建議進場：<code>{sig['entry']:.2f}</code>\n"
                 f"🛑 極窄停損：<code>{sig['stop_loss']:.2f}</code>（-{sig['risk_pts']:.1f} 點）\n"
@@ -900,27 +936,32 @@ def process_and_notify(
                 "take_profit": sig["take_profit"],
                 "rr_ratio": sig["rr_ratio"],
                 "be_r": sig["be_r"],
+                "max_hold_hrs": timing["max_hold_hrs"],
                 "be_moved": False,
                 "entry_time": state["timestamp_tpe"],
                 "entry_epoch": state["timestamp_epoch"],
             }
             st["pending_prealert"] = None
             st["last_signal_bar"] = bar_key
-            events.append(f"ENTRY:{sig['direction']}@{sig['entry']}:{sig['rr_ratio']}R")
+            events.append(f"ENTRY:{sig['engine']}:{sig['direction']}@{sig['entry']}:{sig['rr_ratio']}R")
 
-    # 3) Instant Intra-Bar or Closed-Bar Pre-Alert
-    elif st.get("active_position") is None and pri["status"] in ("PRE_ALERT_LONG", "PRE_ALERT_SHORT"):
+    # 3) Instant Intra-Bar or Closed-Bar Pre-Alert (with polite 10m anti-spam cooldown for 1m)
+    elif st.get("active_position") is None and st.get("pending_prealert") is None and pri["status"] in ("PRE_ALERT_LONG", "PRE_ALERT_SHORT"):
         sig = pri["signal"]
         pre_bar = sig.get("prealert_bar", pri["bar_time"])
         pre_key = f"{pri['engine']}|{pre_bar}|{pri['status']}"
-        if st.get("last_prealert_bar") != pre_key:
+        is_1m = sig["engine"].startswith("1m ")
+        last_1m_ep = int(st.get("last_1m_prealert_epoch", 0))
+        cooldown_ok = (not is_1m) or ((state["timestamp_epoch"] - last_1m_ep) >= 600)
+        if st.get("last_prealert_bar") != pre_key and cooldown_ok:
+            timing = ENGINE_TIMING.get(sig["engine"], {"max_hold_hrs": 10.0, "expire_min": 30.0})
             dir_zh = "準備做多" if "LONG" in sig["direction"] else "準備做空"
             kz_tag = "⭐⭐⭐ A+ 黃金時段" if state["is_prime_kz"] else "⚠️ B 級非高峰時段"
             msg = (
                 f"<b>🟡 NQ SMT 15秒即時預警｜{dir_zh}（目標 {sig['rr_ratio']}R）</b>\n"
                 f"⏰ {state['timestamp_tpe']}\n"
                 f"🕒 時段：{kz}｜{kz_tag}\n"
-                f"📊 引擎：{sig['engine']}\n"
+                f"📊 引擎：<b>{sig['engine']}</b>\n"
                 f"━━━━━━━━━━━━━━\n"
                 f"📈 NQ 現價：<code>{nq:.2f}</code>\n"
                 f"🛑 預估停損：<code>{sig['est_sl']:.2f}</code>｜🎯 預估目標：<code>{sig['est_tp']:.2f}</code>\n"
@@ -932,11 +973,14 @@ def process_and_notify(
                 "engine": sig["engine"],
                 "direction": "LONG" if "LONG" in sig["direction"] else "SHORT",
                 "ref_level": sig["trigger_level"],
+                "expire_min": timing["expire_min"],
                 "created_epoch": state["timestamp_epoch"],
                 "created_time": state["timestamp_tpe"],
             }
             st["last_prealert_bar"] = pre_key
-            events.append(f"PRE_ALERT:{sig['direction']}")
+            if is_1m:
+                st["last_1m_prealert_epoch"] = state["timestamp_epoch"]
+            events.append(f"PRE_ALERT:{sig['engine']}:{sig['direction']}")
 
     # 4) Instant Setup Invalidation (Cancel Entry within 15 seconds if divergence breaks!)
     elif st.get("pending_prealert") is not None:
@@ -945,21 +989,22 @@ def process_and_notify(
         src_eng = eng_map.get(pa["engine"], pri)
         sw_st = src_eng["sweep_state"]
         elapsed_min = (state["timestamp_epoch"] - pa["created_epoch"]) / 60.0
+        exp_min = float(pa.get("expire_min", 30.0))
         invalid_reason = None
         if pa["direction"] == "LONG":
             if sw_st["nq_swept_low"] and (sw_st["es_swept_low"] or sw_st["ym_swept_low"]):
                 invalid_reason = "NQ 與 ES/YM 盤中同步破低，SMT 背離破功（轉為真下破，不接刀）"
             elif src_eng["status"] == "WATCHING":
                 invalid_reason = "K 棒收盤未能出現 FVG / iFVG / CISD 有效反轉，本次機會作廢"
-            elif elapsed_min >= 30.0:
-                invalid_reason = "超過 30 分鐘未出現高盈虧比確認訊號，預警逾時取消"
+            elif elapsed_min >= exp_min:
+                invalid_reason = f"超過 {exp_min:.0f} 分鐘未出現高盈虧比確認訊號，預警逾時取消"
         else:
             if sw_st["nq_swept_high"] and (sw_st["es_swept_high"] or sw_st["ym_swept_high"]):
                 invalid_reason = "NQ 與 ES/YM 盤中同步破高，SMT 背離破功（轉為真上破，不逆勢空）"
             elif src_eng["status"] == "WATCHING":
                 invalid_reason = "K 棒收盤未能出現 FVG / iFVG / CISD 有效反轉，本次機會作廢"
-            elif elapsed_min >= 30.0:
-                invalid_reason = "超過 30 分鐘未出現高盈虧比確認訊號，預警逾時取消"
+            elif elapsed_min >= exp_min:
+                invalid_reason = f"超過 {exp_min:.0f} 分鐘未出現高盈虧比確認訊號，預警逾時取消"
 
         if invalid_reason:
             dir_zh = "做多" if pa["direction"] == "LONG" else "做空"
@@ -1009,7 +1054,7 @@ def run_relay_loop(
     tick = 0
     total_events: List[str] = []
 
-    print(f"[Relay] Starting 15s live relay for {duration_sec}s (interval={interval_sec}s, subscribers={len(cached_cids)})")
+    print(f"[Relay] Starting 15s live 4-engine relay (1m/5m/15m/1H) for {duration_sec}s (interval={interval_sec}s, subscribers={len(cached_cids)})")
     while not STOP_REQUESTED:
         tick_start = time.monotonic()
         elapsed = tick_start - start_mono
@@ -1055,27 +1100,28 @@ def send_telegram_test() -> int:
     state = analyze_live_state(force_all=True)
     slv = state["session_levels"]
     e15 = state["engines"]["15m"]
+    e1m = state["engines"]["1m"]
     msg = (
-        f"<b>⚡ NQ SMT V3｜15秒即時免費雲端監控已啟動！</b>\n"
+        f"<b>⚡ NQ SMT V3.1｜已與 TradingView 四週期完全同步！</b>\n"
         f"⏰ {state['timestamp_tpe']}\n"
         f"🕒 當前時段：{state['killzone']}\n"
         f"━━━━━━━━━━━━━━\n"
         f"📈 NQ=F 現價：<code>{state['nq']['price']:.2f}</code> ({state['nq']['chg_pct']:+.2f}%)\n"
         f"📐 12H 流動性區間：<code>{e15['range_low']} ~ {e15['range_high']}</code>\n"
-        f"🌏 亞盤區間：<code>{slv['asia_low']} ~ {slv['asia_high']}</code>\n"
+        f"⚡ 2H 短線流動性(1m)：<code>{e1m['range_low']} ~ {e1m['range_high']}</code>\n"
         f"🕛 午夜開盤 (PO3)：<code>{slv['midnight_open']}</code>\n"
         f"📊 前日高低 (PDL/PDH)：<code>{slv['pdl']} ~ {slv['pdh']}</code>\n"
         f"━━━━━━━━━━━━━━\n"
-        f"🚀 <b>V3 極速升級內容</b>：\n"
-        f"• <b>15 秒高頻接力</b>（24/5 全時段無限免費）\n"
-        f"• <b>盤中即時預警 & 失效取消</b>（不用等收盤）\n"
-        f"• <b>15 秒級 +1.5R 移保本 / TP / SL 出場通報</b>\n"
-        f"• <b>3 大高盈虧比引擎</b>：15m FVG (3.5R)｜1H iFVG/CISD+PO3 (3.5R)｜5m 狙擊手 (4.0R)\n"
-        f"🔍 目前狀態：<b>{state['primary']['status']}</b>"
+        f"🔥 <b>Telegram 已同步啟用全部 4 套高盈虧比引擎（每 15 秒即時推播）</b>：\n"
+        f"• <b>1m 狙擊手</b>：2H 雙向SMT + iFVG/CISD + 影線停損（<b>4.0R + 1.5R保本</b>）\n"
+        f"• <b>5m 狙擊手</b>：12H 雙向SMT + FVG（<b>4.0R + 1.5R保本</b>）\n"
+        f"• <b>15m 旗艦</b>：12H 雙向SMT + FVG 極窄影線停損（<b>3.5R + 1.5R保本</b>）\n"
+        f"• <b>1H 波段王</b>：24H 雙向SMT + iFVG/CISD + PO3（<b>3.5R + 1.5R保本</b>）\n"
+        f"🔍 目前狀態：<b>{state['primary']['engine']} → {state['primary']['status']}</b>"
     )
     ok = send_telegram_message(msg, st=st)
     save_monitor_state(st)
-    print("V3 15-second live relay brief sent!" if ok else "Telegram send failed")
+    print("V3.1 4-engine (1m/5m/15m/1H) live brief sent!" if ok else "Telegram send failed")
     return 0 if ok else 1
 
 

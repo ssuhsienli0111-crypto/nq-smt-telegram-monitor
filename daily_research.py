@@ -173,27 +173,35 @@ def main():
     ym5, _ = fetch_live_chart("YM=F", "5m", "60d"); time.sleep(0.2)
     df5 = align_data(nq5.iloc[:-1], es5.iloc[:-1], ym5.iloc[:-1])
 
+    nq1m, _ = fetch_live_chart("NQ=F", "1m", "7d"); time.sleep(0.2)
+    es1m, _ = fetch_live_chart("ES=F", "1m", "7d"); time.sleep(0.2)
+    ym1m, _ = fetch_live_chart("YM=F", "1m", "7d"); time.sleep(0.2)
+    df1m = align_data(nq1m.iloc[:-1], es1m.iloc[:-1], ym1m.iloc[:-1])
+
     nq1h, _ = fetch_live_chart("NQ=F", "1h", "730d"); time.sleep(0.2)
     es1h, _ = fetch_live_chart("ES=F", "1h", "730d"); time.sleep(0.2)
     ym1h, _ = fetch_live_chart("YM=F", "1h", "730d")
     df1h = align_data(nq1h.iloc[:-1], es1h.iloc[:-1], ym1h.iloc[:-1])
 
-    m15_wick = quick_backtest_high_rr(df15, 48, 3, 12.0, "wick", 0.35, 3.5, 1.5, 18.0, 40, mode="fvg_close")
-    m5_snip  = quick_backtest_high_rr(df5, 144, 6,  8.0, "atr",  1.50, 4.0, 1.5, 12.0, 72, mode="fvg_close")
-    m1h_po3  = quick_backtest_high_rr(df1h, 24, 4, 25.0, "wick", 0.35, 3.5, 1.5, 30.0, 36, mode="cisd_or_ifvg", use_po3=True)
+    m1m_scalp = quick_backtest_high_rr(df1m, 120, 10, 5.0, "wick", 0.50, 4.0, 1.5,  8.0, 90, mode="cisd_or_ifvg")
+    m5_snip   = quick_backtest_high_rr(df5,  144,  6, 8.0, "atr",  1.50, 4.0, 1.5, 12.0, 72, mode="fvg_close")
+    m15_wick  = quick_backtest_high_rr(df15,  48,  3, 12.0, "wick", 0.35, 3.5, 1.5, 18.0, 40, mode="fvg_close")
+    m1h_po3   = quick_backtest_high_rr(df1h,  24,  4, 25.0, "wick", 0.35, 3.5, 1.5, 30.0, 36, mode="cisd_or_ifvg", use_po3=True)
 
     slv = compute_session_levels(df15)
     now_tpe = pd.Timestamp.now(tz="Asia/Taipei").strftime("%Y-%m-%d %H:%M 台北時間")
 
     msg = (
-        f"<b>📊 每日 NQ ICT/SMT 高盈虧比策略自動回測體檢</b>\n"
+        f"<b>📊 每日 NQ ICT/SMT 四週期高盈虧比自動回測體檢</b>\n"
         f"⏰ {now_tpe}\n"
         f"━━━━━━━━━━━━━━\n"
-        f"<b>1️⃣ 15m FVG 極窄影線停損 (3.5R｜60日)</b>\n"
-        f"   {m15_wick['n']}筆｜盈虧比 <b>{m15_wick['payoff']}:1</b>｜PF <b>{m15_wick['pf']}</b>｜<b>{m15_wick['pts']:+.1f} 點</b>\n"
+        f"<b>1️⃣ 1m iFVG/CISD 狙擊 (4.0R｜7日)</b>\n"
+        f"   {m1m_scalp['n']}筆｜盈虧比 <b>{m1m_scalp['payoff']}:1</b>｜PF <b>{m1m_scalp['pf']}</b>｜<b>{m1m_scalp['pts']:+.1f} 點</b>\n"
         f"<b>2️⃣ 5m FVG 高倍狙擊 (4.0R｜60日)</b>\n"
         f"   {m5_snip['n']}筆｜盈虧比 <b>{m5_snip['payoff']}:1</b>｜PF <b>{m5_snip['pf']}</b>｜<b>{m5_snip['pts']:+.1f} 點</b>\n"
-        f"<b>3️⃣ 1H iFVG/CISD + PO3 波段王 (3.5R｜2年)</b>\n"
+        f"<b>3️⃣ 15m FVG 極窄影線停損 (3.5R｜60日)</b>\n"
+        f"   {m15_wick['n']}筆｜盈虧比 <b>{m15_wick['payoff']}:1</b>｜PF <b>{m15_wick['pf']}</b>｜<b>{m15_wick['pts']:+.1f} 點</b>\n"
+        f"<b>4️⃣ 1H iFVG/CISD + PO3 波段王 (3.5R｜2年)</b>\n"
         f"   {m1h_po3['n']}筆｜盈虧比 <b>{m1h_po3['payoff']}:1</b>｜PF <b>{m1h_po3['pf']}</b>｜<b>{m1h_po3['pts']:+.1f} 點</b>\n"
         f"━━━━━━━━━━━━━━\n"
         f"🗺 <b>明日 NQ 關鍵 ICT 流動性作戰位</b>\n"
