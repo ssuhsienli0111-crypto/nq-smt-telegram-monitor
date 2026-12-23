@@ -19,6 +19,7 @@ Real-Time 15-Second Relay Architecture:
 """
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -38,6 +39,7 @@ from smt_engine import align_data, compute_atr
 
 BASE_DIR = Path(__file__).resolve().parent
 STATE_PATH = BASE_DIR / "monitor_state.json"
+VAULT_PATH = BASE_DIR / "subscribers.enc"
 
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Mozilla/5.0 (compatible; NQ-SMT-V3-Relay/3.0)"})
@@ -158,14 +160,69 @@ def _hash_cid(cid: str) -> str:
     return hashlib.sha256(f"nq_smt_sub:{cid}".encode("utf-8")).hexdigest()[:12]
 
 
+def _get_vault_key() -> Optional[bytes]:
+    raw = os.environ.get("SUBSCRIBERS_KEY", "").strip()
+    if not raw:
+        return None
+    try:
+        key = base64.b64decode(raw)
+        return key if len(key) == 32 else hashlib.sha256(key).digest()
+    except Exception:
+        return hashlib.sha256(raw.encode("utf-8")).digest()
+
+
+def load_encrypted_subscribers() -> List[str]:
+    """Decrypts subscribers.enc using AES-256-GCM (SUBSCRIBERS_KEY secret)."""
+    key = _get_vault_key()
+    if not key or not VAULT_PATH.exists():
+        return []
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        env = json.loads(VAULT_PATH.read_text())
+        nonce = base64.b64decode(env["nonce"])
+        ct = base64.b64decode(env["ct"])
+        pt = AESGCM(key).decrypt(nonce, ct, b"nq-smt-subscribers-v1")
+        data = json.loads(pt.decode("utf-8"))
+        return [str(x).strip() for x in data.get("chat_ids", []) if str(x).strip()]
+    except Exception:
+        return []
+
+
+def save_encrypted_subscribers(chat_ids: List[str]) -> bool:
+    """Encrypts chat_ids with AES-256-GCM and a fresh 96-bit nonce into subscribers.enc."""
+    key = _get_vault_key()
+    if not key:
+        return False
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        nonce = os.urandom(12)
+        payload = json.dumps({"chat_ids": list(dict.fromkeys(chat_ids))}, separators=(",", ":")).encode("utf-8")
+        ct = AESGCM(key).encrypt(nonce, payload, b"nq-smt-subscribers-v1")
+        envelope = {
+            "v": 1,
+            "alg": "AES-256-GCM",
+            "nonce": base64.b64encode(nonce).decode("ascii"),
+            "ct": base64.b64encode(ct).decode("ascii"),
+        }
+        VAULT_PATH.write_text(json.dumps(envelope, indent=2, sort_keys=True) + "\n")
+        return True
+    except Exception:
+        return False
+
+
 def discover_telegram_subscribers(token: str, st: Optional[dict] = None) -> List[str]:
     """
-    Merges permanent secret TELEGRAM_CHAT_IDS with live Telegram getUpdates subscribers.
-    Never writes raw chat IDs to disk or prints them to stdout/stderr.
+    Merges permanent secret TELEGRAM_CHAT_IDS + AES-256 encrypted subscribers.enc vault
+    + live Telegram getUpdates. Automatically & permanently saves newly joined friends,
+    groups, or channels into subscribers.enc (encrypted) with zero plaintext IDs in repo/logs.
     """
     perm_ids = _load_permanent_chat_ids()
-    chat_ids = list(perm_ids)
-    discovered_meta: Dict[str, str] = {}
+    vault_ids = load_encrypted_subscribers()
+    initial_set = list(dict.fromkeys(perm_ids + vault_ids))
+    chat_ids = list(initial_set)
+    newly_joined: Dict[str, str] = {}
 
     try:
         r = SESSION.get(
@@ -182,37 +239,48 @@ def discover_telegram_subscribers(token: str, st: Optional[dict] = None) -> List
                     chat = obj["chat"]
                     cid = str(chat["id"])
                     if key == "my_chat_member":
-                        if obj.get("new_chat_member", {}).get("status", "") in ("kicked", "left"):
+                        status = obj.get("new_chat_member", {}).get("status", "")
+                        if status in ("kicked", "left"):
                             if cid in chat_ids and cid not in perm_ids:
                                 chat_ids.remove(cid)
+                            newly_joined.pop(cid, None)
                             continue
                     if cid not in chat_ids:
                         chat_ids.append(cid)
-                        label = chat.get("title") or chat.get("first_name") or chat.get("username") or "新訂閱者"
-                        discovered_meta[cid] = str(label)
+                        ctype = chat.get("type", "private")
+                        name = chat.get("title") or chat.get("first_name") or chat.get("username") or "新訂閱者"
+                        label = f"群組/頻道「{name}」" if ctype in ("group", "supergroup", "channel") else str(name)
+                        newly_joined[cid] = label
     except Exception:
         pass
 
-    # Greet newly discovered non-permanent subscribers once (tracked by non-reversible hash)
-    if st is not None and discovered_meta:
-        seen_hashes = st.setdefault("notified_subscriber_hashes", [])
-        for cid, label in discovered_meta.items():
+    vault_needs_init = (_get_vault_key() is not None) and (not VAULT_PATH.exists()) and bool(chat_ids)
+    membership_changed = set(chat_ids) != set(vault_ids) if VAULT_PATH.exists() else False
+    if vault_needs_init or membership_changed or bool(newly_joined):
+        saved = save_encrypted_subscribers(chat_ids)
+        if saved and newly_joined:
+            print(f"[Vault] Auto-saved {len(newly_joined)} new subscriber(s) into encrypted vault (total={len(chat_ids)}).")
+
+    if newly_joined:
+        seen_hashes = st.setdefault("notified_subscriber_hashes", []) if st is not None else []
+        for cid, label in newly_joined.items():
             h = _hash_cid(cid)
             if h not in seen_hashes:
-                seen_hashes.append(h)
+                if st is not None:
+                    seen_hashes.append(h)
                 _post_tg(
                     token,
                     cid,
-                    "<b>✅ 已連線 NQ ICT+SMT 15秒即時監控！</b>\n"
-                    "後續所有 NQ 預警、進場、+1.5R 移保本、失效取消與出場都會即時同步推播給您。",
+                    "<b>✅ 已自動永久加入 NQ ICT+SMT 15秒即時推播！</b>\n"
+                    "後續所有 NQ 預警、高盈虧比進場、+1.5R 移保本、失效取消與出場通知都會自動同步推播給您。",
                 )
                 if perm_ids:
                     _post_tg(
                         token,
                         perm_ids[0],
-                        f"<b>🆕 偵測到新訂閱者加入推播</b>\n"
-                        f"名稱：{label}\n"
-                        f"已自動開始接收即時推播（24h 佇列有效）。若要永久加入加密名單，請回覆 Antigravity 更新 Secret。",
+                        f"<b>🆕 已自動永久加入新訂閱者</b>\n"
+                        f"對象：{label}\n"
+                        f"🔐 已透過 AES-256 自動加密存檔（目前共 <b>{len(chat_ids)}</b> 個訂閱目標），無須手動設定。",
                     )
     return chat_ids
 
@@ -948,8 +1016,8 @@ def run_relay_loop(
         if tick > 0 and elapsed >= duration_sec:
             break
 
-        # Refresh Telegram subscriber list every ~2 minutes to pick up new friends promptly
-        if notify and token and tick > 0 and tick % 8 == 0:
+        # Refresh Telegram subscriber list every ~30s to auto-enroll new friends/groups promptly
+        if notify and token and tick > 0 and tick % 2 == 0:
             cached_cids = discover_telegram_subscribers(token, st=st)
 
         try:

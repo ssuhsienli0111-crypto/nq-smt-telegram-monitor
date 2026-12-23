@@ -21,4 +21,5 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
+          SUBSCRIBERS_KEY: ${{ secrets.SUBSCRIBERS_KEY }}
         run: python3 daily_research.py --notify
