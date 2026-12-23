@@ -1,42 +1,13 @@
 //@version=5
 // =============================================================================
 // NQ Futures V2 High-R:R ICT + SMT Strategy (FVG / iFVG / CISD + PO3 + 1.5R BE)
+// Strictly Causal & Non-Repainting | Zero Multi-Line Wrap (Pine v5 Safe)
 // =============================================================================
-// Strictly Causal & Non-Repainting | Walk-Forward OOS Verified on CME NQ=F:
-//   1) 15m Flagship (FVG + Wick SL, 3.5R + 1.5R BE) : Payoff 2.85:1 | PF 3.50 | OOS PF 21.28
-//   2) 1H 2Y Beast  (iFVG/CISD + PO3, 3.5R + 1.5R BE): Payoff 2.85:1 | PF 2.51 | +7,047 pts (2Y)
-//   3) 5m Sniper    (FVG + ATR SL, 4.0R + 1.5R BE)  : Payoff 3.72:1 | PF 2.84 | MaxDD 286 pts
-//
-// TradingView Alert Setup (ONE alert covers all 5 lifecycle stages!):
-//   Add to NQ1! / MNQ1! chart -> Create Alert -> Condition: this strategy
-//   -> "Order fills and alert() function calls" or "Any alert() function call"
-// =============================================================================
-strategy(
-    "NQ ICT+SMT V2 High-R:R [FVG/iFVG/CISD + PO3]",
-    shorttitle="NQ SMT V2",
-    overlay=true,
-    initial_capital=50000,
-    default_qty_type=strategy.fixed,
-    default_qty_value=1,
-    commission_type=strategy.commission.cash_per_contract,
-    commission_value=2.50,
-    slippage=2,
-    max_labels_count=500
-)
+strategy("NQ ICT+SMT V2 High-R:R [FVG/iFVG/CISD + PO3]", shorttitle="NQ SMT V2", overlay=true, initial_capital=50000, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.cash_per_contract, commission_value=2.50, slippage=2, max_labels_count=500, max_bars_back=500)
 
 // --- 1. One-Click Verified Strategy Preset ---
 grpPreset = "🎯 策略快速預設 (依圖表週期選取)"
-preset = input.string(
-    "15m Flagship (FVG 3.5R + Wick SL)",
-    "Preset Engine",
-    options=[
-        "15m Flagship (FVG 3.5R + Wick SL)",
-        "1H Swing Beast (iFVG/CISD + PO3 3.5R)",
-        "5m Sniper (FVG 4.0R + ATR SL)",
-        "Custom (Manual Parameters Below)"
-    ],
-    group=grpPreset
-)
+preset = input.string("15m Flagship (FVG 3.5R + Wick SL)", "Preset Engine", options=["15m Flagship (FVG 3.5R + Wick SL)", "1H Swing Beast (iFVG/CISD + PO3 3.5R)", "5m Sniper (FVG 4.0R + ATR SL)", "Custom (Manual Parameters Below)"], group=grpPreset)
 
 // --- 2. SMT Correlated Symbols ---
 grpSym = "🔗 三指數 SMT 聯動標的"
@@ -71,36 +42,31 @@ bool isP15 = preset == "15m Flagship (FVG 3.5R + Wick SL)"
 bool isP1H = preset == "1H Swing Beast (iFVG/CISD + PO3 3.5R)"
 bool isP5M = preset == "5m Sniper (FVG 4.0R + ATR SL)"
 
-int    effLookback = isP15 ? 48  : isP1H ? 24  : isP5M ? 144 : inLookback
-int    effSweepWin = isP15 ? 3   : isP1H ? 4   : isP5M ? 6   : inSweepWin
+int    effLookback = isP15 ? 48 : isP1H ? 24 : isP5M ? 144 : inLookback
+int    effSweepWin = isP15 ? 3 : isP1H ? 4 : isP5M ? 6 : inSweepWin
 string effTrigger  = isP15 ? "FVG / Displacement" : isP1H ? "iFVG or CISD" : isP5M ? "FVG / Displacement" : inTrigger
 bool   effUsePO3   = isP15 ? false : isP1H ? true : isP5M ? false : inUsePO3
 string effSlMode   = isP15 ? "Wick" : isP1H ? "Wick" : isP5M ? "ATR" : inSlMode
 float  effSlBuf    = isP15 ? 0.35 : isP1H ? 0.35 : isP5M ? 1.50 : inSlBuf
 float  effMinRisk  = isP15 ? 18.0 : isP1H ? 30.0 : isP5M ? 12.0 : inMinRisk
-float  effMinAtr   = isP15 ? 12.0 : isP1H ? 25.0 : isP5M ? 8.0  : inMinAtr
-float  effRR       = isP15 ? 3.5  : isP1H ? 3.5  : isP5M ? 4.0  : inRR
-float  effBeR      = isP15 ? 1.5  : isP1H ? 1.5  : isP5M ? 1.5  : inBeR
-int    effMaxHold  = isP15 ? 40   : isP1H ? 36   : isP5M ? 72   : inMaxHold
+float  effMinAtr   = isP15 ? 12.0 : isP1H ? 25.0 : isP5M ? 8.0 : inMinAtr
+float  effRR       = isP15 ? 3.5 : isP1H ? 3.5 : isP5M ? 4.0 : inRR
+float  effBeR      = isP15 ? 1.5 : isP1H ? 1.5 : isP5M ? 1.5 : inBeR
+int    effMaxHold  = isP15 ? 40 : isP1H ? 36 : isP5M ? 72 : inMaxHold
 
 // --- 5. Strictly Non-Repainting ES & YM Data ---
 [esH, esL] = request.security(esSymbol, timeframe.period, [high, low], lookahead=barmerge.lookahead_off)
 [ymH, ymL] = request.security(ymSymbol, timeframe.period, [high, low], lookahead=barmerge.lookahead_off)
 
 // --- 6. ICT Killzones (America/New_York) ---
-inLondon = not na(time(timeframe.period, "0200-0500", "America/New_York"))
-inNyAM   = not na(time(timeframe.period, "0830-1200", "America/New_York"))
-inNyPM   = not na(time(timeframe.period, "1330-1600", "America/New_York"))
-inLunch  = not na(time(timeframe.period, "1200-1330", "America/New_York"))
-inAsia   = not na(time(timeframe.period, "2000-0000", "America/New_York"))
+inLondon  = not na(time(timeframe.period, "0200-0500", "America/New_York"))
+inNyAM    = not na(time(timeframe.period, "0830-1200", "America/New_York"))
+inNyPM    = not na(time(timeframe.period, "1330-1600", "America/New_York"))
+inLunch   = not na(time(timeframe.period, "1200-1330", "America/New_York"))
+inAsia    = not na(time(timeframe.period, "2000-0000", "America/New_York"))
 isPrimeKZ = inLondon or inNyAM or inNyPM
-sessOk   = (not useKillzone) or isPrimeKZ
-
-string kzText = inLondon ? "🔥 倫敦 KZ (02-05 ET)" :
-     inNyAM  ? "🔥 紐約早盤 KZ (08:30-12 ET)" :
-     inNyPM  ? "🔥 紐約尾盤 KZ (13:30-16 ET)" :
-     inLunch ? "☕ 紐約午休 (12-13:30 ET)" :
-     inAsia  ? "🌏 亞洲盤 (20-00 ET)" : "⏳ 非高峰時段"
+sessOk    = (not useKillzone) or isPrimeKZ
+string kzText = inLondon ? "🔥 倫敦 KZ (02-05 ET)" : inNyAM ? "🔥 紐約早盤 KZ (08:30-12 ET)" : inNyPM ? "🔥 紐約尾盤 KZ (13:30-16 ET)" : inLunch ? "☕ 紐約午休 (12-13:30 ET)" : inAsia ? "🌏 亞洲盤 (20-00 ET)" : "⏳ 非高峰時段"
 
 // --- 7. Causal 00:00 ET Midnight Open (ICT Power of 3) ---
 nyDay = dayofmonth(time, "America/New_York")
@@ -108,7 +74,7 @@ var float midnightOpen = na
 if nyDay != nyDay[1] or na(midnightOpen)
     midnightOpen := open
 
-// --- 8. Strictly Causal Liquidity Range & Triad SMT Detection ---
+// --- 8. Strictly Causal Liquidity Range & Bidirectional Triad SMT ---
 nqRefH = ta.highest(high, effLookback)[effSweepWin]
 nqRefL = ta.lowest(low, effLookback)[effSweepWin]
 esRefH = ta.highest(esH, effLookback)[effSweepWin]
@@ -186,7 +152,6 @@ bool bullIFVG = false
 bool bearIFVG = false
 if bar_index > 16
     for k = 1 to 12
-        // Prior Bearish FVG inverted bullish
         if high[k] < low[k + 2]
             float ub = low[k + 2]
             if close > ub
@@ -198,7 +163,6 @@ if bar_index > 16
                             break
                 if not brokenBefore
                     bullIFVG := true
-        // Prior Bullish FVG inverted bearish
         if low[k] > high[k + 2]
             float lb = high[k + 2]
             if close < lb
@@ -211,28 +175,17 @@ if bar_index > 16
                 if not brokenBefore
                     bearIFVG := true
 
-bool bullConf = switch effTrigger
-    "FVG / Displacement" => bullFVGConf
-    "iFVG or CISD"       => bullIFVG or bullCISD
-    "iFVG Only"          => bullIFVG
-    "CISD Only"          => bullCISD
-    => bullFVGConf or bullIFVG or bullCISD
+bool bullConf = effTrigger == "FVG / Displacement" ? bullFVGConf : effTrigger == "iFVG or CISD" ? (bullIFVG or bullCISD) : effTrigger == "iFVG Only" ? bullIFVG : effTrigger == "CISD Only" ? bullCISD : (bullFVGConf or bullIFVG or bullCISD)
+bool bearConf = effTrigger == "FVG / Displacement" ? bearFVGConf : effTrigger == "iFVG or CISD" ? (bearIFVG or bearCISD) : effTrigger == "iFVG Only" ? bearIFVG : effTrigger == "CISD Only" ? bearCISD : (bearFVGConf or bearIFVG or bearCISD)
 
-bool bearConf = switch effTrigger
-    "FVG / Displacement" => bearFVGConf
-    "iFVG or CISD"       => bearIFVG or bearCISD
-    "iFVG Only"          => bearIFVG
-    "CISD Only"          => bearCISD
-    => bearFVGConf or bearIFVG or bearCISD
-
-// (D) ICT Midnight Open PO3 Filter (Buy manipulation below 00:00 ET, Sell above 00:00 ET)
+// (D) ICT Midnight Open PO3 Filter
 bool bullPO3 = (not effUsePO3) or (not na(midnightOpen) and nqWinL < midnightOpen)
 bool bearPO3 = (not effUsePO3) or (not na(midnightOpen) and nqWinH > midnightOpen)
 
 // --- 10. Risk Calculation (Tight Wick SL or ATR SL) ---
 float rawLongRisk  = effSlMode == "Wick" ? (close - nqWinL) + atrVal * effSlBuf : atrVal * effSlBuf
 float rawShortRisk = effSlMode == "Wick" ? (nqWinH - close) + atrVal * effSlBuf : atrVal * effSlBuf
-bool  longRiskOk   = effSlMode != "Wick" or rawLongRisk  <= atrVal * 3.0
+bool  longRiskOk   = effSlMode != "Wick" or rawLongRisk <= atrVal * 3.0
 bool  shortRiskOk  = effSlMode != "Wick" or rawShortRisk <= atrVal * 3.0
 float longRiskPts  = math.max(effMinRisk, rawLongRisk)
 float shortRiskPts = math.max(effMinRisk, rawShortRisk)
@@ -241,10 +194,10 @@ float shortRiskPts = math.max(effMinRisk, rawShortRisk)
 var int lastEntryBar = -999
 canEnter = (bar_index - lastEntryBar) >= math.max(4, effSweepWin)
 
-longCond  = bullSMT and bullConf and bullPO3 and longRiskOk  and sessOk and atrOk and canEnter and strategy.position_size == 0
+longCond  = bullSMT and bullConf and bullPO3 and longRiskOk and sessOk and atrOk and canEnter and strategy.position_size == 0
 shortCond = bearSMT and bearConf and bearPO3 and shortRiskOk and sessOk and atrOk and canEnter and strategy.position_size == 0
 
-preLongCond  = bullSMT and not longCond  and strategy.position_size == 0
+preLongCond  = bullSMT and not longCond and strategy.position_size == 0
 preShortCond = bearSMT and not shortCond and strategy.position_size == 0
 
 // --- 12. Trade State, +1.5R Breakeven Engine & 5-Stage Alerts ---
@@ -254,7 +207,7 @@ var float activeBE    = na
 var float activeTP    = na
 var bool  beMoved     = false
 var int   entryIdx    = na
-var int   pendingDir  = 0      // 1 = watching long, -1 = watching short, 0 = none
+var int   pendingDir  = 0
 var int   pendingBar  = na
 var float pendingLvl  = na
 
@@ -263,13 +216,8 @@ if strategy.position_size == 0 and strategy.position_size[1] != 0 and barstate.i
     string prevDir = strategy.position_size[1] > 0 ? "做多 LONG" : "做空 SHORT"
     float lastPnl  = strategy.closedtrades > 0 ? strategy.closedtrades.profit(strategy.closedtrades - 1) : 0.0
     string exitTag = lastPnl > 0 ? "✅ TP/獲利出場" : (beMoved ? "🛡 BE 保本出場" : "🛑 SL/時間出場")
-    alert(
-        exitTag + "｜NQ " + prevDir +
-        "\n現價：" + str.tostring(close, "#.00") +
-        "｜預估單口損益：$" + str.tostring(lastPnl, "#,###") +
-        "\n時段：" + kzText,
-        alert.freq_once_per_bar_close
-    )
+    string exitMsg = exitTag + "｜NQ " + prevDir + "\n現價：" + str.tostring(close, "#.00") + "｜預估單口損益：$" + str.tostring(lastPnl, "#,###") + "\n時段：" + kzText
+    alert(exitMsg, alert.freq_once_per_bar_close)
     activeEntry := na
     activeSL    := na
     activeBE    := na
@@ -290,21 +238,10 @@ if longCond and barstate.isconfirmed
     strategy.entry("SMT_LONG", strategy.long, comment="ICT SMT LONG " + str.tostring(effRR, "#.#") + "R")
     strategy.exit("XL", "SMT_LONG", stop=activeSL, limit=activeTP)
     string confTag = bullIFVG ? "iFVG" : bullCISD ? "CISD" : "FVG"
-    label.new(
-        bar_index, low,
-        "🟢 LONG " + confTag + " (" + str.tostring(effRR, "#.#") + "R)\nSL " + str.tostring(activeSL, "#.00") + "\nTP " + str.tostring(activeTP, "#.00"),
-        style=label.style_label_up, color=color.new(color.teal, 10), textcolor=color.white, size=size.small
-    )
-    alert(
-        "🟢 NQ 高盈虧比進場｜做多 LONG (" + str.tostring(effRR, "#.#") + "R)\n" +
-        "引擎：" + preset + " (" + confTag + ")\n" +
-        "進場：" + str.tostring(activeEntry, "#.00") +
-        "｜停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(longRiskPts, "#.0") + "點)\n" +
-        "保本觸發：" + str.tostring(activeBE, "#.00") + " (+" + str.tostring(effBeR, "#.#") + "R)\n" +
-        "目標 TP：" + str.tostring(activeTP, "#.00") + " (+" + str.tostring(longRiskPts * effRR, "#.0") + "點)\n" +
-        "時段：" + kzText,
-        alert.freq_once_per_bar_close
-    )
+    string lblTxt  = "🟢 LONG " + confTag + " (" + str.tostring(effRR, "#.#") + "R)\nSL " + str.tostring(activeSL, "#.00") + "\nTP " + str.tostring(activeTP, "#.00")
+    label.new(bar_index, low, lblTxt, style=label.style_label_up, color=color.new(color.teal, 10), textcolor=color.white, size=size.small)
+    string lMsg = "🟢 NQ 高盈虧比進場｜做多 LONG (" + str.tostring(effRR, "#.#") + "R)\n引擎：" + preset + " (" + confTag + ")\n進場：" + str.tostring(activeEntry, "#.00") + "｜停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(longRiskPts, "#.0") + "點)\n保本觸發：" + str.tostring(activeBE, "#.00") + " (+" + str.tostring(effBeR, "#.#") + "R)\n目標 TP：" + str.tostring(activeTP, "#.00") + " (+" + str.tostring(longRiskPts * effRR, "#.0") + "點)\n時段：" + kzText
+    alert(lMsg, alert.freq_once_per_bar_close)
 
 // Execute SHORT Entry (strictly on bar close confirmation)
 if shortCond and barstate.isconfirmed
@@ -319,21 +256,10 @@ if shortCond and barstate.isconfirmed
     strategy.entry("SMT_SHORT", strategy.short, comment="ICT SMT SHORT " + str.tostring(effRR, "#.#") + "R")
     strategy.exit("XS", "SMT_SHORT", stop=activeSL, limit=activeTP)
     string confTag = bearIFVG ? "iFVG" : bearCISD ? "CISD" : "FVG"
-    label.new(
-        bar_index, high,
-        "🔴 SHORT " + confTag + " (" + str.tostring(effRR, "#.#") + "R)\nSL " + str.tostring(activeSL, "#.00") + "\nTP " + str.tostring(activeTP, "#.00"),
-        style=label.style_label_down, color=color.new(color.red, 10), textcolor=color.white, size=size.small
-    )
-    alert(
-        "🔴 NQ 高盈虧比進場｜做空 SHORT (" + str.tostring(effRR, "#.#") + "R)\n" +
-        "引擎：" + preset + " (" + confTag + ")\n" +
-        "進場：" + str.tostring(activeEntry, "#.00") +
-        "｜停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(shortRiskPts, "#.0") + "點)\n" +
-        "保本觸發：" + str.tostring(activeBE, "#.00") + " (+" + str.tostring(effBeR, "#.#") + "R)\n" +
-        "目標 TP：" + str.tostring(activeTP, "#.00") + " (+" + str.tostring(shortRiskPts * effRR, "#.0") + "點)\n" +
-        "時段：" + kzText,
-        alert.freq_once_per_bar_close
-    )
+    string lblTxt  = "🔴 SHORT " + confTag + " (" + str.tostring(effRR, "#.#") + "R)\nSL " + str.tostring(activeSL, "#.00") + "\nTP " + str.tostring(activeTP, "#.00")
+    label.new(bar_index, high, lblTxt, style=label.style_label_down, color=color.new(color.red, 10), textcolor=color.white, size=size.small)
+    string sMsg = "🔴 NQ 高盈虧比進場｜做空 SHORT (" + str.tostring(effRR, "#.#") + "R)\n引擎：" + preset + " (" + confTag + ")\n進場：" + str.tostring(activeEntry, "#.00") + "｜停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(shortRiskPts, "#.0") + "點)\n保本觸發：" + str.tostring(activeBE, "#.00") + " (+" + str.tostring(effBeR, "#.#") + "R)\n目標 TP：" + str.tostring(activeTP, "#.00") + " (+" + str.tostring(shortRiskPts * effRR, "#.0") + "點)\n時段：" + kzText
+    alert(sMsg, alert.freq_once_per_bar_close)
 
 // Live +1.5R Breakeven Management
 if strategy.position_size > 0 and not beMoved and not na(activeBE) and high >= activeBE
@@ -341,24 +267,16 @@ if strategy.position_size > 0 and not beMoved and not na(activeBE) and high >= a
     activeSL := activeEntry + 0.75
     strategy.exit("XL", "SMT_LONG", stop=activeSL, limit=activeTP)
     label.new(bar_index, activeSL, "🛡 BE", style=label.style_label_up, color=color.new(color.blue, 15), textcolor=color.white, size=size.tiny)
-    alert(
-        "🛡 NQ 移動保本通知｜做多已達 +" + str.tostring(effBeR, "#.#") + "R！\n" +
-        "請將停損上移至保本價：" + str.tostring(activeSL, "#.00") +
-        "｜續抱 TP：" + str.tostring(activeTP, "#.00"),
-        alert.freq_once_per_bar
-    )
+    string beLMsg = "🛡 NQ 移動保本通知｜做多已達 +" + str.tostring(effBeR, "#.#") + "R！\n請將停損上移至保本價：" + str.tostring(activeSL, "#.00") + "｜續抱 TP：" + str.tostring(activeTP, "#.00")
+    alert(beLMsg, alert.freq_once_per_bar)
 
 if strategy.position_size < 0 and not beMoved and not na(activeBE) and low <= activeBE
     beMoved  := true
     activeSL := activeEntry - 0.75
     strategy.exit("XS", "SMT_SHORT", stop=activeSL, limit=activeTP)
     label.new(bar_index, activeSL, "🛡 BE", style=label.style_label_down, color=color.new(color.blue, 15), textcolor=color.white, size=size.tiny)
-    alert(
-        "🛡 NQ 移動保本通知｜做空已達 +" + str.tostring(effBeR, "#.#") + "R！\n" +
-        "請將停損下移至保本價：" + str.tostring(activeSL, "#.00") +
-        "｜續抱 TP：" + str.tostring(activeTP, "#.00"),
-        alert.freq_once_per_bar
-    )
+    string beSMsg = "🛡 NQ 移動保本通知｜做空已達 +" + str.tostring(effBeR, "#.#") + "R！\n請將停損下移至保本價：" + str.tostring(activeSL, "#.00") + "｜續抱 TP：" + str.tostring(activeTP, "#.00")
+    alert(beSMsg, alert.freq_once_per_bar)
 
 // Time Stop
 if strategy.position_size != 0 and not na(entryIdx) and (bar_index - entryIdx) >= effMaxHold
@@ -369,31 +287,23 @@ if preLongCond and pendingDir != 1
     pendingDir := 1
     pendingBar := bar_index
     pendingLvl := nqRefL
-    alert(
-        "🟡 NQ SMT 即時預警｜準備做多（目標 " + str.tostring(effRR, "#.#") + "R）\n" +
-        "NQ 掃破低點 " + str.tostring(nqRefL, "#.00") + " 且 ES/YM 堅守，等待收盤確認！\n" +
-        "現價：" + str.tostring(close, "#.00") + "｜時段：" + kzText,
-        alert.freq_once_per_bar
-    )
+    string pLMsg = "🟡 NQ SMT 即時預警｜準備做多（目標 " + str.tostring(effRR, "#.#") + "R）\nNQ 掃破低點 " + str.tostring(nqRefL, "#.00") + " 或 ES/YM 背離，等待收盤確認！\n現價：" + str.tostring(close, "#.00") + "｜時段：" + kzText
+    alert(pLMsg, alert.freq_once_per_bar)
 else if preShortCond and pendingDir != -1
     pendingDir := -1
     pendingBar := bar_index
     pendingLvl := nqRefH
-    alert(
-        "🟡 NQ SMT 即時預警｜準備做空（目標 " + str.tostring(effRR, "#.#") + "R）\n" +
-        "NQ 掃破高點 " + str.tostring(nqRefH, "#.00") + " 且 ES/YM 未破，等待收盤確認！\n" +
-        "現價：" + str.tostring(close, "#.00") + "｜時段：" + kzText,
-        alert.freq_once_per_bar
-    )
+    string pSMsg = "🟡 NQ SMT 即時預警｜準備做空（目標 " + str.tostring(effRR, "#.#") + "R）\nNQ 掃破高點 " + str.tostring(nqRefH, "#.00") + " 或 ES/YM 背離，等待收盤確認！\n現價：" + str.tostring(close, "#.00") + "｜時段：" + kzText
+    alert(pSMsg, alert.freq_once_per_bar)
 else if pendingDir == 1 and strategy.position_size == 0
-    bool broken = nqSweptL and (esSweptL or (requireYM and ymSweptL))
+    bool broken  = nqSweptL and (esSweptL or (requireYM and ymSweptL))
     bool expired = not na(pendingBar) and (bar_index - pendingBar) >= 3 and not bullSMT
     if broken or expired
         string why = broken ? "NQ 與 ES/YM 同步破低，SMT 背離破功（不接刀）" : "未出現 FVG/iFVG/CISD 反轉確認，預警取消"
         alert("⚪ NQ 做多訊號失效（不進場）\n原因：" + why + "\n現價：" + str.tostring(close, "#.00"), alert.freq_once_per_bar)
         pendingDir := 0
 else if pendingDir == -1 and strategy.position_size == 0
-    bool broken = nqSweptH and (esSweptH or (requireYM and ymSweptH))
+    bool broken  = nqSweptH and (esSweptH or (requireYM and ymSweptH))
     bool expired = not na(pendingBar) and (bar_index - pendingBar) >= 3 and not bearSMT
     if broken or expired
         string why = broken ? "NQ 與 ES/YM 同步破高，SMT 背離破功（不逆空）" : "未出現 FVG/iFVG/CISD 反轉確認，預警取消"
@@ -404,7 +314,7 @@ else if pendingDir == -1 and strategy.position_size == 0
 bgcolor(showKZBg and inLondon ? color.new(color.purple, 93) : showKZBg and inNyAM ? color.new(color.teal, 93) : showKZBg and inNyPM ? color.new(color.blue, 94) : na)
 
 plot(nqRefH, "Liquidity High", color=color.new(color.red, 55), linewidth=1, style=plot.style_linebr)
-plot(nqRefL, "Liquidity Low",  color=color.new(color.teal, 55), linewidth=1, style=plot.style_linebr)
+plot(nqRefL, "Liquidity Low", color=color.new(color.teal, 55), linewidth=1, style=plot.style_linebr)
 plot(showMidnight ? midnightOpen : na, "00:00 ET Midnight Open (PO3)", color=color.new(color.yellow, 35), linewidth=1, style=plot.style_circles)
 
 plot(strategy.position_size != 0 ? activeSL : na, "Active SL / BE", color=beMoved ? color.aqua : color.red, style=plot.style_linebr, linewidth=2)
@@ -418,7 +328,6 @@ if showHUD and barstate.islast
     color  smtCol   = bullSMT ? color.lime : bearSMT ? color.red : color.silver
     string po3Zone  = na(midnightOpen) ? "N/A" : close < midnightOpen ? "折價區 (做多優勢)" : "溢價區 (做空優勢)"
     string posStr   = strategy.position_size > 0 ? (beMoved ? "🟢 LONG (已保本)" : "🟢 LONG 持倉中") : strategy.position_size < 0 ? (beMoved ? "🔴 SHORT (已保本)" : "🔴 SHORT 持倉中") : "空手觀望"
-
     table.cell(hud, 0, 0, "NQ ICT+SMT V2", text_color=color.white, bgcolor=color.new(#1e293b, 0), text_size=size.small)
     table.cell(hud, 1, 0, str.tostring(effRR, "#.#") + "R + " + str.tostring(effBeR, "#.#") + "R BE", text_color=color.yellow, bgcolor=color.new(#1e293b, 0), text_size=size.small)
     table.cell(hud, 0, 1, "時段 Killzone", text_color=color.gray, text_size=size.tiny)
@@ -433,9 +342,3 @@ if showHUD and barstate.islast
     table.cell(hud, 1, 5, posStr, text_color=strategy.position_size != 0 ? color.aqua : color.silver, text_size=size.tiny)
     table.cell(hud, 0, 6, "ATR(14)", text_color=color.gray, text_size=size.tiny)
     table.cell(hud, 1, 6, str.tostring(atrVal, "#.0") + " pts" + (atrOk ? " ✅" : " (偏低)"), text_color=atrOk ? color.lime : color.orange, text_size=size.tiny)
-
-// --- 15. Optional Legacy alertcondition Hooks ---
-alertcondition(longCond,  title="NQ SMT V2 LONG Entry",  message="🟢 NQ ICT+SMT V2 做多進場！現價={{close}}")
-alertcondition(shortCond, title="NQ SMT V2 SHORT Entry", message="🔴 NQ ICT+SMT V2 做空進場！現價={{close}}")
-alertcondition(preLongCond,  title="NQ SMT V2 Bull Pre-Alert", message="🟡 NQ 掃破低點看多 SMT 預警！現價={{close}}")
-alertcondition(preShortCond, title="NQ SMT V2 Bear Pre-Alert", message="🟡 NQ 掃破高點看空 SMT 預警！現價={{close}}")
