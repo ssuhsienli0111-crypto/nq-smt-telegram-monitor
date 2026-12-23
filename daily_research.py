@@ -334,7 +334,7 @@ def main():
     m1h_pdhl  = quick_backtest_v3(df1h,  24,  4, 25.0, 0.35, 5.0, 1.5, 22.0, 44, liq_src="pdhl",    trigger="ifvg",      session="ldn_ny",    use_ym=False)
     m1h_dr20  = quick_backtest_v3(df1h,  24,  4, 25.0, 0.35, 3.5, 1.5, 22.0, 44, liq_src="rolling", trigger="ifvg",      session="ldn_ny",    use_ym=True,  use_dr20=True)
 
-    # Sync permanent trade journal & pull breakeven-defense stats
+    # Sync permanent V3.2 trade journal & pull unified breakeven-defense + PF stats
     import trade_journal
     trade_journal.main()
     j_data = __import__("json").loads((__import__("pathlib").Path(__file__).resolve().parent / "docs" / "journal_data.json").read_text(encoding="utf-8"))
@@ -348,20 +348,20 @@ def main():
     now_tpe = pd.Timestamp.now(tz="Asia/Taipei").strftime("%Y-%m-%d %H:%M 台北時間")
 
     msg = (
-        f"<b>📊 每日 NQ ICT+SMT V3 體檢＆保本防守戰績</b>\n"
+        f"<b>📊 每日 NQ ICT+SMT V3.2 體檢＆保本防守戰績</b>\n"
         f"⏰ {now_tpe}\n"
         f"🏆 全策略保本達標成功率：<b>{j_all['defense_rate']}%</b> ({j_all['defense_ok']}/{j_all['total']}單｜✅{j_all['tp_cnt']} 🛡BE{j_all['be_cnt']} 🛑{j_all['sl_cnt']})\n"
         f"━━━━━━━━━━━━━━\n"
-        f"<b>1️⃣ 15m V3 倫敦+紐約早盤旗艦 (3.5R)</b>\n"
-        f"   保本成功 <b>{j_eng['v3_15m_flag']['defense_rate']}%</b> (✅{j_eng['v3_15m_flag']['tp_cnt']} 🛡BE{j_eng['v3_15m_flag']['be_cnt']} 🛑{j_eng['v3_15m_flag']['sl_cnt']})｜PF <b>{m15_flag['pf']}</b>｜<b>{m15_flag['pts']:+.1f}點</b>\n"
-        f"<b>2️⃣ 5m V3 OTE 70.5% 限價狙擊 (4.0R｜Prop最強)</b>\n"
-        f"   保本成功 <b>{j_eng['v3_5m_ote']['defense_rate']}%</b> (✅{j_eng['v3_5m_ote']['tp_cnt']} 🛡BE{j_eng['v3_5m_ote']['be_cnt']} 🛑{j_eng['v3_5m_ote']['sl_cnt']})｜PF <b>{m5_ote['pf']}</b>｜<b>{m5_ote['pts']:+.1f}點</b>\n"
-        f"<b>3️⃣ 5m V3 亞盤高低點掃蕩 (5.0R)</b>\n"
-        f"   保本成功 <b>{j_eng['v3_5m_asia']['defense_rate']}%</b> (✅{j_eng['v3_5m_asia']['tp_cnt']} 🛡BE{j_eng['v3_5m_asia']['be_cnt']} 🛑{j_eng['v3_5m_asia']['sl_cnt']})｜PF <b>{m5_asia['pf']}</b>｜<b>{m5_asia['pts']:+.1f}點</b>\n"
-        f"<b>4️⃣ 1H V3 PDH/PDL 純iFVG (5.0R｜2年)</b>\n"
-        f"   保本成功 <b>{j_eng['v3_1h_pdhl']['defense_rate']}%</b> (✅{j_eng['v3_1h_pdhl']['tp_cnt']} 🛡BE{j_eng['v3_1h_pdhl']['be_cnt']} 🛑{j_eng['v3_1h_pdhl']['sl_cnt']})｜PF <b>{m1h_pdhl['pf']}</b>｜<b>{m1h_pdhl['pts']:+.1f}點</b>\n"
-        f"<b>5️⃣ 1H V3 純iFVG + 20日順勢 (3.5R｜2年)</b>\n"
-        f"   保本成功 <b>{j_eng['v3_1h_dr20']['defense_rate']}%</b> (✅{j_eng['v3_1h_dr20']['tp_cnt']} 🛡BE{j_eng['v3_1h_dr20']['be_cnt']} 🛑{j_eng['v3_1h_dr20']['sl_cnt']})｜PF <b>{m1h_dr20['pf']}</b>｜<b>{m1h_dr20['pts']:+.1f}點</b>\n"
+        f"<b>1️⃣ 15m V3.2 倫敦+紐約早盤 (NQ掃蕩 3.5R)</b>\n"
+        f"   保本成功 <b>{j_eng['v3_15m_flag']['defense_rate']}%</b> (✅{j_eng['v3_15m_flag']['tp_cnt']} 🛡BE{j_eng['v3_15m_flag']['be_cnt']} 🛑{j_eng['v3_15m_flag']['sl_cnt']})｜PF <b>{j_eng['v3_15m_flag']['pf']}</b>｜<b>{j_eng['v3_15m_flag']['total_pts']:+.1f}點</b>\n"
+        f"<b>2️⃣ 5m V3.2 OTE 70.5% 限價狙擊 (4.0R｜Prop最強)</b>\n"
+        f"   保本成功 <b>{j_eng['v3_5m_ote']['defense_rate']}%</b> (✅{j_eng['v3_5m_ote']['tp_cnt']} 🛡BE{j_eng['v3_5m_ote']['be_cnt']} 🛑{j_eng['v3_5m_ote']['sl_cnt']})｜PF <b>{j_eng['v3_5m_ote']['pf']}</b>｜<b>{j_eng['v3_5m_ote']['total_pts']:+.1f}點</b>\n"
+        f"<b>3️⃣ 5m V3.2 亞盤掃蕩 (NQ掃+現貨早盤 5.0R)</b>\n"
+        f"   保本成功 <b>{j_eng['v3_5m_asia']['defense_rate']}%</b> (✅{j_eng['v3_5m_asia']['tp_cnt']} 🛡BE{j_eng['v3_5m_asia']['be_cnt']} 🛑{j_eng['v3_5m_asia']['sl_cnt']})｜PF <b>{j_eng['v3_5m_asia']['pf']}</b>｜<b>{j_eng['v3_5m_asia']['total_pts']:+.1f}點</b>\n"
+        f"<b>4️⃣ 1H V3.2 PDH/PDL 純iFVG (5.0R｜2年)</b>\n"
+        f"   保本成功 <b>{j_eng['v3_1h_pdhl']['defense_rate']}%</b> (✅{j_eng['v3_1h_pdhl']['tp_cnt']} 🛡BE{j_eng['v3_1h_pdhl']['be_cnt']} 🛑{j_eng['v3_1h_pdhl']['sl_cnt']})｜PF <b>{j_eng['v3_1h_pdhl']['pf']}</b>｜<b>{j_eng['v3_1h_pdhl']['total_pts']:+.1f}點</b>\n"
+        f"<b>5️⃣ 1H V3.2 純iFVG + 20日順勢 (3.5R｜2年)</b>\n"
+        f"   保本成功 <b>{j_eng['v3_1h_dr20']['defense_rate']}%</b> (✅{j_eng['v3_1h_dr20']['tp_cnt']} 🛡BE{j_eng['v3_1h_dr20']['be_cnt']} 🛑{j_eng['v3_1h_dr20']['sl_cnt']})｜PF <b>{j_eng['v3_1h_dr20']['pf']}</b>｜<b>{j_eng['v3_1h_dr20']['total_pts']:+.1f}點</b>\n"
         f"━━━━━━━━━━━━━━\n"
         f"🗺 <b>明日 NQ 關鍵 ICT 流動性與大結構作戰位</b>\n"
         f"• 20日大結構中軸：<code>{dr20_val:.2f}</code> → <b>{bias_str}</b>\n"

@@ -98,6 +98,7 @@ def generate_engine_journal(
     use_ote705: bool = False,
     max_wait: int = 6,
     use_dr20: bool = False,
+    smt_mode: str = "both",
 ) -> list[dict[str, Any]]:
     nq_df = df[["nq_open", "nq_high", "nq_low", "nq_close"]].rename(
         columns={"nq_open": "open", "nq_high": "high", "nq_low": "low", "nq_close": "close"}
@@ -152,13 +153,21 @@ def generate_engine_journal(
     bear_nq_sw = nq_sw_h & (~es_sw_h) & ((~ym_sw_h) if use_ym else True)
     bear_es_sw = es_sw_h & (~nq_sw_h) & (ym_sw_h if use_ym else True)
 
-    bull_smt = bull_nq_sw | bull_es_sw
-    bear_smt = bear_nq_sw | bear_es_sw
+    if smt_mode == "nq_only":
+        bull_smt = bull_nq_sw
+        bear_smt = bear_nq_sw
+    else:
+        bull_smt = bull_nq_sw | bull_es_sw
+        bear_smt = bear_nq_sw | bear_es_sw
 
     ts_et_idx = idx.tz_convert("America/New_York")
     hm = ts_et_idx.hour * 60 + ts_et_idx.minute
-    if session == "ldn_ny_am":
+    if session == "ldn_ny_cash_am":
+        sess_ok = ((hm >= 120) & (hm < 300)) | ((hm >= 570) & (hm < 720))
+    elif session == "ldn_ny_am":
         sess_ok = ((hm >= 120) & (hm < 300)) | ((hm >= 510) & (hm < 720))
+    elif session == "ldn_ny_no_prebell":
+        sess_ok = (((hm >= 120) & (hm < 300)) | ((hm >= 510) & (hm < 960))) & (~((hm >= 555) & (hm < 570)))
     else:
         sess_ok = ((hm >= 120) & (hm < 300)) | ((hm >= 510) & (hm < 960))
 
@@ -548,20 +557,29 @@ def summarize_engine(trades: list[dict[str, Any]]) -> dict[str, Any]:
 
 def main():
     print("Fetching latest CME NQ/ES/YM multi-timeframe datasets...")
+    nq1d, _ = fetch_live_chart("NQ=F", "1d", "180d"); time.sleep(0.15)
+    d_idx = nq1d.index.tz_convert("America/New_York").date if nq1d.index.tz else nq1d.index.date
+    d_df = pd.DataFrame({"h": nq1d["high"].to_numpy(), "l": nq1d["low"].to_numpy()}, index=d_idx)
+    d_df = d_df[~d_df.index.duplicated(keep="last")]
+    dr20_map = 0.5 * (d_df["h"].rolling(20).max().shift(1) + d_df["l"].rolling(20).min().shift(1))
+
     nq15, _ = fetch_live_chart("NQ=F", "15m", "60d"); time.sleep(0.15)
     es15, _ = fetch_live_chart("ES=F", "15m", "60d"); time.sleep(0.15)
     ym15, _ = fetch_live_chart("YM=F", "15m", "60d"); time.sleep(0.15)
     df15 = attach_causal_htf_levels(align_data(nq15.iloc[:-1], es15.iloc[:-1], ym15.iloc[:-1]))
+    df15["dr20_mid"] = pd.Series(df15.index.tz_convert("America/New_York").date).map(dr20_map).ffill().to_numpy()
 
     nq5, _ = fetch_live_chart("NQ=F", "5m", "60d"); time.sleep(0.15)
     es5, _ = fetch_live_chart("ES=F", "5m", "60d"); time.sleep(0.15)
     ym5, _ = fetch_live_chart("YM=F", "5m", "60d"); time.sleep(0.15)
     df5 = attach_causal_htf_levels(align_data(nq5.iloc[:-1], es5.iloc[:-1], ym5.iloc[:-1]))
+    df5["dr20_mid"] = pd.Series(df5.index.tz_convert("America/New_York").date).map(dr20_map).ffill().to_numpy()
 
     nq1m, _ = fetch_live_chart("NQ=F", "1m", "7d"); time.sleep(0.15)
     es1m, _ = fetch_live_chart("ES=F", "1m", "7d"); time.sleep(0.15)
     ym1m, _ = fetch_live_chart("YM=F", "1m", "7d"); time.sleep(0.15)
     df1m = align_data(nq1m.iloc[:-1], es1m.iloc[:-1], ym1m.iloc[:-1])
+    df1m["dr20_mid"] = pd.Series(df1m.index.tz_convert("America/New_York").date).map(dr20_map).ffill().to_numpy()
 
     nq1h, _ = fetch_live_chart("NQ=F", "1h", "730d"); time.sleep(0.15)
     es1h, _ = fetch_live_chart("ES=F", "1h", "730d"); time.sleep(0.15)
@@ -569,24 +587,24 @@ def main():
     df1h = attach_causal_htf_levels(align_data(nq1h.iloc[:-1], es1h.iloc[:-1], ym1h.iloc[:-1]))
 
     engines_cfg = [
-        ("v3_15m_flag", "15m V3 倫敦+紐約早盤旗艦 (3.5R)", "15m", df15,
+        ("v3_15m_flag", "15m V3.2 倫敦+紐約早盤 (NQ掃蕩 3.5R)", "15m", df15,
          dict(lookback=48, sw=3, min_atr=12.0, sl_buf=0.35, rr=3.5, be_r=1.5, min_r=14.0, max_hold=44,
-              liq_src="rolling", trigger="fvg", session="ldn_ny_am", use_ym=False)),
-        ("v3_5m_ote", "5m V3 OTE 70.5% 限價狙擊 (4.0R)", "5m", df5,
+              liq_src="rolling", trigger="fvg", session="ldn_ny_am", use_ym=False, smt_mode="nq_only")),
+        ("v3_5m_ote", "5m V3.2 OTE 70.5% 限價狙擊 (4.0R)", "5m", df5,
          dict(lookback=144, sw=6, min_atr=8.0, sl_buf=0.25, rr=4.0, be_r=1.5, min_r=10.0, max_hold=80,
-              liq_src="rolling", trigger="any", session="ldn_ny", use_ym=True, use_ote705=True, max_wait=6)),
-        ("v3_5m_asia", "5m V3 亞盤高低點掃蕩 (5.0R)", "5m", df5,
+              liq_src="rolling", trigger="any", session="ldn_ny", use_ym=True, use_ote705=True, max_wait=6, smt_mode="both")),
+        ("v3_5m_asia", "5m V3.2 亞盤掃蕩 (NQ掃+現貨早盤 5.0R)", "5m", df5,
          dict(lookback=144, sw=6, min_atr=8.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=10.0, max_hold=80,
-              liq_src="asia", trigger="fvg", session="ldn_ny", use_ym=True)),
-        ("v3_1h_pdhl", "1H V3 PDH/PDL 純iFVG (5.0R)", "1h", df1h,
+              liq_src="asia", trigger="fvg", session="ldn_ny_cash_am", use_ym=True, smt_mode="nq_only")),
+        ("v3_1h_pdhl", "1H V3.2 PDH/PDL 純iFVG (5.0R)", "1h", df1h,
          dict(lookback=24, sw=4, min_atr=25.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=22.0, max_hold=44,
-              liq_src="pdhl", trigger="ifvg", session="ldn_ny", use_ym=False)),
-        ("v3_1h_dr20", "1H V3 純iFVG + 20日順勢 (3.5R)", "1h", df1h,
+              liq_src="pdhl", trigger="ifvg", session="ldn_ny", use_ym=False, smt_mode="both")),
+        ("v3_1h_dr20", "1H V3.2 純iFVG + 20日順勢 (3.5R)", "1h", df1h,
          dict(lookback=24, sw=4, min_atr=25.0, sl_buf=0.35, rr=3.5, be_r=1.5, min_r=22.0, max_hold=44,
-              liq_src="rolling", trigger="ifvg", session="ldn_ny", use_ym=True, use_dr20=True)),
-        ("v3_1m_scalp", "1m iFVG/CISD 狙擊 (4.0R)", "1m", df1m,
+              liq_src="rolling", trigger="ifvg", session="ldn_ny", use_ym=True, use_dr20=True, smt_mode="both")),
+        ("v3_1m_scalp", "1m V3.2 iFVG/CISD 狙擊 (避09:15-30)", "1m", df1m,
          dict(lookback=120, sw=10, min_atr=5.0, sl_buf=0.50, rr=4.0, be_r=1.5, min_r=8.0, max_hold=90,
-              liq_src="rolling", trigger="cisd_ifvg", session="ldn_ny", use_ym=True)),
+              liq_src="rolling", trigger="cisd_ifvg", session="ldn_ny_no_prebell", use_ym=True, smt_mode="both")),
     ]
 
     all_trades: list[dict[str, Any]] = []
