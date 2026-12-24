@@ -42,8 +42,8 @@
     <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
-          <h1 class="text-base sm:text-lg font-bold tracking-tight">📒 NQ ICT+SMT 交易紀錄與保本防守系統</h1>
-          <span class="pill-ok text-xs font-semibold px-2 py-0.5 rounded-full">達 +1.5R 保本 = 成功防守</span>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight">📒 NQ ICT+SMT V4 交易紀錄與保本防守系統</h1>
+          <span class="pill-ok text-xs font-semibold px-2 py-0.5 rounded-full">3Y–13.8Y V4 升級｜達 +1.5R 保本 = 成功防守</span>
         </div>
         <p id="subHeader" class="text-xs text-[var(--muted-foreground)] mt-1"></p>
       </div>
@@ -273,7 +273,7 @@
       let tp = 0, be = 0, sl = 0, tm = 0, defOk = 0, gp = 0, gl = 0, totPts = 0, mfeSum = 0, mfeCnt = 0;
       for (const t of closed) {
         if (t.exit_reason === "TP") tp++;
-        else if (t.exit_reason === "BE") be++;
+        else if (t.exit_reason === "BE" || t.exit_reason === "PART_BE") be++;
         else if (t.exit_reason === "SL") sl++;
         else tm++;
         if (t.defense_success) { defOk++; mfeSum += (t.mfe_r || 0); mfeCnt++; }
@@ -305,7 +305,7 @@
 
         if (activeOutcome === "SUCCESS" && !t.defense_success) return false;
         if (activeOutcome === "TP" && t.exit_reason !== "TP") return false;
-        if (activeOutcome === "BE" && t.exit_reason !== "BE") return false;
+        if (activeOutcome === "BE" && t.exit_reason !== "BE" && t.exit_reason !== "PART_BE") return false;
         if (activeOutcome === "SL" && t.exit_reason !== "SL") return false;
         if (activeOutcome === "TIME" && !String(t.exit_reason).startsWith("TIME")) return false;
         if (activeOutcome === "OPEN" && t.status === "CLOSED") return false;
@@ -338,10 +338,10 @@
       const all = getAllTrades();
       const manual = loadManualTrades();
       const tabs = [
-        { id: "ALL", label: "🌐 全部策略總覽", sub: `${all.length} 筆｜保本成功 ${computeStats(all).defRate.toFixed(1)}%` },
+        { id: "ALL", label: "🌐 全部 V4 策略總覽", sub: `${all.length} 筆｜保本成功 ${computeStats(all).defRate.toFixed(1)}%` },
         ...(payloadData.engines || []).map(e => {
           const st = computeStats(all.filter(t => t.engine_id === e.id));
-          return { id: e.id, label: `[${e.tf}] ${e.name.replace(/^[0-9mH]+ V3 /i, "")}`, sub: `${st.n}筆｜保本 ${st.defRate.toFixed(1)}%｜BE ${st.be} / TP ${st.tp}` };
+          return { id: e.id, label: `[${e.tf}] ${e.name.replace(/^[0-9mH]+ V[34](\.[0-9]+)? /i, "")}`, sub: `${st.n}筆｜保本 ${st.defRate.toFixed(1)}%｜BE ${st.be} / TP ${st.tp}` };
         }),
         { id: "MANUAL", label: "📝 我的手動單", sub: `${manual.length} 筆個人紀錄` }
       ];
@@ -364,7 +364,7 @@
       const cards = [
         { k: "🏆 保本達標成功率 (成功防守)", v: `${st.defRate.toFixed(1)}%`, sub: `${st.defOk} / ${st.n} 筆曾達 +1.5R 保本`, col: "var(--success)" },
         { k: "✅ 止盈離場 (Full TP)", v: `${st.tp} 筆`, sub: `佔比 ${st.tpRate.toFixed(1)}%｜完整吃到目標`, col: "var(--success)" },
-        { k: "🛡 打保本離場 (BE·成功防守)", v: `${st.be} 筆`, sub: `佔比 ${st.beRate.toFixed(1)}%｜鎖保本零虧損`, col: "var(--primary)" },
+        { k: "🛡 減半/打保本離場 (BE·防守)", v: `${st.be} 筆`, sub: `佔比 ${st.beRate.toFixed(1)}%｜鎖保本零虧損`, col: "var(--primary)" },
         { k: "🛑 純止損離場 (SL 失敗)", v: `${st.sl} 筆`, sub: `佔比 ${st.slRate.toFixed(1)}%｜未達保本停損`, col: "var(--error)" },
         { k: "🔥 成功單平均最高浮盈 (MFE)", v: `+${st.avgMfe.toFixed(2)} R`, sub: "評估個人分批止盈最佳參考", col: "var(--warning)" },
         { k: `💰 累計淨損益 (${acct.label})`, v: fmtUSD(st.totPts * acct.ptVal), sub: `${st.totPts >= 0 ? "+" : ""}${st.totPts.toFixed(1)} 點｜PF ${st.pf >= 99 ? "∞" : st.pf.toFixed(2)}`, col: st.totPts >= 0 ? "var(--success)" : "var(--error)" }
@@ -377,10 +377,10 @@
         </div>
       `).join("");
 
-      $("barLegend").textContent = `✅ 止盈 ${st.tpRate.toFixed(1)}% ｜ 🛡 打保本 ${st.beRate.toFixed(1)}% ｜ ⏱ 時間出場 ${st.tmRate.toFixed(1)}% ｜ 🛑 止損 ${st.slRate.toFixed(1)}%`;
+      $("barLegend").textContent = `✅ 止盈 ${st.tpRate.toFixed(1)}% ｜ 🛡 減半/打保本 ${st.beRate.toFixed(1)}% ｜ ⏱ 時間出場 ${st.tmRate.toFixed(1)}% ｜ 🛑 止損 ${st.slRate.toFixed(1)}%`;
       const segs = [
         { pct: st.tpRate, col: "var(--success)", title: `止盈 TP (${st.tp}筆)` },
-        { pct: st.beRate, col: "var(--primary)", title: `打保本 BE (${st.be}筆)` },
+        { pct: st.beRate, col: "var(--primary)", title: `減半/打保本 BE (${st.be}筆)` },
         { pct: st.tmRate, col: "var(--warning)", title: `時間出場 (${st.tm}筆)` },
         { pct: st.slRate, col: "var(--error)",   title: `止損 SL (${st.sl}筆)` }
       ];
@@ -391,7 +391,7 @@
 
     function exitBadgeClass(reason) {
       if (reason === "TP") return "pill-ok";
-      if (reason === "BE" || reason === "OPEN_BE") return "pill-be";
+      if (reason === "BE" || reason === "PART_BE" || reason === "OPEN_BE") return "pill-be";
       if (reason === "SL") return "pill-err";
       return "pill-warn";
     }
@@ -423,7 +423,7 @@
         const defBadge = t.status !== "CLOSED"
           ? (t.be_reached ? `<span class="pill-be px-1.5 py-0.5 rounded font-semibold">🛡 已鎖保本</span>` : `<span class="pill-warn px-1.5 py-0.5 rounded font-semibold">⏳ 進行中</span>`)
           : (t.defense_success ? `<span class="pill-ok px-1.5 py-0.5 rounded font-semibold">🏆 達標成功</span>` : `<span class="pill-err px-1.5 py-0.5 rounded font-semibold">❌ 未達保本</span>`);
-        const shortExit = t.exit_reason === "TP" ? "✅ 止盈 TP" : t.exit_reason === "BE" ? "🛡 打保本 BE" : t.exit_reason === "SL" ? "🛑 止損 SL" : t.exit_reason === "TIME_BE" ? "⏱ 時間(達保本)" : t.exit_reason === "TIME_WIN" ? "⏱ 時間(小賺)" : t.exit_reason === "TIME_LOSS" ? "⏱ 時間(虧損)" : "⏳ 持倉中";
+        const shortExit = t.exit_reason === "TP" ? "✅ 止盈 TP" : t.exit_reason === "PART_BE" ? "🛡 減半保本" : t.exit_reason === "BE" ? "🛡 打保本 BE" : t.exit_reason === "SL" ? "🛑 止損 SL" : t.exit_reason === "TIME_BE" ? "⏱ 時間(達保本)" : t.exit_reason === "TIME_WIN" ? "⏱ 時間(小賺)" : t.exit_reason === "TIME_LOSS" ? "⏱ 時間(虧損)" : "⏳ 持倉中";
         const usd = t.pnl_pts * acct.ptVal;
         return `
           <tr data-tid="${t.trade_id}" class="cursor-pointer hover:bg-[var(--secondary)] ${sel ? "row-sel" : ""}">
@@ -504,7 +504,7 @@
             <!-- MFE peak bar -->
             <div title="最高浮盈 +${t.mfe_r}R" class="absolute top-0.5 bottom-0.5 rounded-r" style="left:${posPct(0)}%; width:${Math.max(1, posPct(t.mfe_r) - posPct(0))}%; background:color-mix(in srgb, var(--success) 38%, transparent)"></div>
             <!-- Actual Exit Dot -->
-            <div title="實際出場 ${t.r_mult}R" class="absolute -top-0.5 w-3.5 h-3.5 rounded-full border-2 border-[var(--card)]" style="left:calc(${posPct(t.r_mult)}% - 7px); background:${t.exit_reason === "TP" ? "var(--success)" : t.exit_reason === "BE" ? "var(--primary)" : "var(--error)"}"></div>
+            <div title="實際出場 ${t.r_mult}R" class="absolute -top-0.5 w-3.5 h-3.5 rounded-full border-2 border-[var(--card)]" style="left:calc(${posPct(t.r_mult)}% - 7px); background:${t.exit_reason === "TP" ? "var(--success)" : (t.exit_reason === "BE" || t.exit_reason === "PART_BE") ? "var(--primary)" : "var(--error)"}"></div>
           </div>
           <div class="flex justify-between text-[var(--muted-foreground)] font-mono tabular">
             <span>風險 ${t.risk_pts} 點 (${fmtUSD(-t.risk_pts * acct.ptVal).replace("+$", "$")})</span>
@@ -521,7 +521,7 @@
             <div><span class="text-[var(--muted-foreground)]">③ ICT 確認：</span><span class="font-semibold" style="color:var(--primary)">${cr.ict_confirm || "-"}</span></div>
             <div><span class="text-[var(--muted-foreground)]">④ 進場方式：</span><span>${cr.entry_method || "-"}</span></div>
             <div><span class="text-[var(--muted-foreground)]">⑤ 時段分級：</span><span>${cr.session || ""}｜${cr.session_grade || "-"}</span></div>
-            <div><span class="text-[var(--muted-foreground)]">⑥ 20日大勢：</span><span>${cr.dr20_bias || "-"}</span></div>
+            <div><span class="text-[var(--muted-foreground)]">⑥ 日線大勢：</span><span>${cr.dr20_bias || "-"}</span></div>
             <div><span class="text-[var(--muted-foreground)]">⑦ 午夜 PO3：</span><span>${cr.po3_zone || "-"}</span></div>
             <div><span class="text-[var(--muted-foreground)]">⑧ 停損風控：</span><span>${cr.sl_rule || "-"} (ATR ${cr.atr_pts || "-"})</span></div>
           </div>
