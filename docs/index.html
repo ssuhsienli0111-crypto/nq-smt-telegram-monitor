@@ -42,8 +42,8 @@
     <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2">
-          <h1 class="text-base sm:text-lg font-bold tracking-tight">📒 NQ ICT+SMT V4 交易紀錄與保本防守系統</h1>
-          <span class="pill-ok text-xs font-semibold px-2 py-0.5 rounded-full">3Y–13.8Y V4 升級｜達 +1.5R 保本 = 成功防守</span>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight">📒 NQ ICT+SMT V4.1 終極交易紀錄與保本防守系統</h1>
+          <span class="pill-ok text-xs font-semibold px-2 py-0.5 rounded-full">V4.1 獨角獸/30m/剪刀升級｜達 +1.5R 保本 = 成功防守</span>
         </div>
         <p id="subHeader" class="text-xs text-[var(--muted-foreground)] mt-1"></p>
       </div>
@@ -307,7 +307,7 @@
         if (activeOutcome === "TP" && t.exit_reason !== "TP") return false;
         if (activeOutcome === "BE" && t.exit_reason !== "BE" && t.exit_reason !== "PART_BE") return false;
         if (activeOutcome === "SL" && t.exit_reason !== "SL") return false;
-        if (activeOutcome === "TIME" && !String(t.exit_reason).startsWith("TIME")) return false;
+        if (activeOutcome === "TIME" && !String(t.exit_reason).startsWith("TIME") && t.exit_reason !== "STALE") return false;
         if (activeOutcome === "OPEN" && t.status === "CLOSED") return false;
         if (activeOutcome === "TAGGED" && !notes[t.trade_id]) return false;
 
@@ -423,7 +423,7 @@
         const defBadge = t.status !== "CLOSED"
           ? (t.be_reached ? `<span class="pill-be px-1.5 py-0.5 rounded font-semibold">🛡 已鎖保本</span>` : `<span class="pill-warn px-1.5 py-0.5 rounded font-semibold">⏳ 進行中</span>`)
           : (t.defense_success ? `<span class="pill-ok px-1.5 py-0.5 rounded font-semibold">🏆 達標成功</span>` : `<span class="pill-err px-1.5 py-0.5 rounded font-semibold">❌ 未達保本</span>`);
-        const shortExit = t.exit_reason === "TP" ? "✅ 止盈 TP" : t.exit_reason === "PART_BE" ? "🛡 減半保本" : t.exit_reason === "BE" ? "🛡 打保本 BE" : t.exit_reason === "SL" ? "🛑 止損 SL" : t.exit_reason === "TIME_BE" ? "⏱ 時間(達保本)" : t.exit_reason === "TIME_WIN" ? "⏱ 時間(小賺)" : t.exit_reason === "TIME_LOSS" ? "⏱ 時間(虧損)" : "⏳ 持倉中";
+        const shortExit = t.exit_reason === "TP" ? "✅ 止盈 TP" : t.exit_reason === "PART_BE" ? "🛡 減半保本" : t.exit_reason === "BE" ? "🛡 打保本 BE" : t.exit_reason === "STALE" ? "✂️ 動能剪刀" : t.exit_reason === "SL" ? "🛑 止損 SL" : t.exit_reason === "TIME_BE" ? "⏱ 時間(達保本)" : t.exit_reason === "TIME_WIN" ? "⏱ 時間(小賺)" : t.exit_reason === "TIME_LOSS" ? "⏱ 時間(虧損)" : "⏳ 持倉中";
         const usd = t.pnl_pts * acct.ptVal;
         return `
           <tr data-tid="${t.trade_id}" class="cursor-pointer hover:bg-[var(--secondary)] ${sel ? "row-sel" : ""}">

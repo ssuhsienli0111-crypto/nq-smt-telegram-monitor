@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
 """
-Daily Automated NQ ICT+SMT V4 Institutional Health Check & Liquidity Map
-========================================================================
+Daily Automated NQ ICT+SMT V4.1 Institutional Health Check & Liquidity Map
+==========================================================================
 Runs automatically after daily CME close via GitHub Actions (06:15 Taipei):
-  - Syncs the permanent V4 Trade Journal (6 Gauntlet-Verified Multi-Year Engines):
-      1) 1H V4 旗艦  (48H + FVG/Disp + Daily EMA20 | LDN+NY PM 5R)
-      2) 1H V4 進化  (PDH/PDL + Pure iFVG | LDN+NY PM 5R)
-      3) 1H V4 週線  (PWH/PWL + True 3K FVG + 20D Trend + 1.5ATR 4R)
-      4) 15m V4 尾盤 (12H Both SMT + Pure iFVG | NY PM 3.5R)
-      5) 5m V4 Prop  (6H NQ Sweep + Pure iFVG + EMA20 + OTE 61.8% + 2R減半)
-      6) 5m V4 亞盤  (Asia H/L + FVG + OTE 61.8% + 2R減半 | London KZ)
-  - Broadcasts concise daily V4 defense-first performance + tomorrow's full
-    ICT Institutional Map (Daily EMA20, 20D/60D Mid, PWH/PWL, PDH/PDL, Asia, MO)
-    to Telegram (including Group).
+  - Syncs the permanent V4.1 Trade Journal (7 Live Verified Ultimate Engines)
+  - Broadcasts concise daily defense-first performance + tomorrow's complete
+    ICT Institutional Liquidity & Trend Map (Daily EMA20, 20D/60D Mid, PWH/PWL,
+    PDH/PDL, London H/L, Asia H/L, Midnight Open) to Telegram.
 """
 
 import json
@@ -62,7 +56,6 @@ def attach_causal_htf_levels(df: pd.DataFrame) -> pd.DataFrame:
     ]:
         out[dst] = pd.Series(dates).map(prev_day[src]).to_numpy()
 
-    # Completed Asia session (18:00 prev day - 02:00 ET), valid 02:00-17:00 ET
     asia_nq_h, asia_nq_l = np.full(n, np.nan), np.full(n, np.nan)
     asia_es_h, asia_es_l = np.full(n, np.nan), np.full(n, np.nan)
     asia_ym_h, asia_ym_l = np.full(n, np.nan), np.full(n, np.nan)
@@ -70,16 +63,13 @@ def attach_causal_htf_levels(df: pd.DataFrame) -> pd.DataFrame:
     es_h, es_l = df["es_high"].to_numpy(), df["es_low"].to_numpy()
     ym_h, ym_l = df["ym_high"].to_numpy(), df["ym_low"].to_numpy()
 
-    cur_ah = [-1e9, -1e9, -1e9]
-    cur_al = [1e9, 1e9, 1e9]
-    fin_ah = [np.nan, np.nan, np.nan]
-    fin_al = [np.nan, np.nan, np.nan]
+    cur_ah = [-1e9, -1e9, -1e9]; cur_al = [1e9, 1e9, 1e9]
+    fin_ah = [np.nan, np.nan, np.nan]; fin_al = [np.nan, np.nan, np.nan]
     in_asia_prev = False
 
     for i in range(n):
         hr = int(hours[i])
-        is_asia = (hr >= 18) or (hr < 2)
-        if is_asia:
+        if (hr >= 18) or (hr < 2):
             if not in_asia_prev:
                 cur_ah = [nq_h[i], es_h[i], ym_h[i]]
                 cur_al = [nq_l[i], es_l[i], ym_l[i]]
@@ -112,7 +102,6 @@ def main():
     j_eng = {e["id"]: e["summary"] for e in j_data["engines"]}
     j_all = j_data["overall"]
 
-    # Fetch fresh HTF Institutional Reference Map (Daily EMA20, DR20/60, PWH/PWL, PDH/PDL, Asia, MO)
     nq1d, _ = fetch_live_chart("NQ=F", "1d", "180d"); time.sleep(0.15)
     nq15, _ = fetch_live_chart("NQ=F", "15m", "10d"); time.sleep(0.15)
     es15, _ = fetch_live_chart("ES=F", "15m", "10d"); time.sleep(0.15)
@@ -152,26 +141,27 @@ def main():
         )
 
     msg = (
-        f"<b>📊 每日 NQ ICT+SMT V4 體檢＆保本防守戰績</b>\n"
+        f"<b>📊 每日 NQ ICT+SMT V4.1 終極體檢＆保本戰績</b>\n"
         f"⏰ {now_tpe}｜NQ 收盤 <code>{last_px:.2f}</code>\n"
-        f"🏆 V4 全策略保本達標：<b>{j_all['defense_rate']}%</b> "
+        f"🏆 V4.1 全策略保本達標：<b>{j_all['defense_rate']}%</b> "
         f"({j_all['defense_ok']}/{j_all['total']}單｜✅{j_all['tp_cnt']} 🛡BE{j_all['be_cnt']} 🛑{j_all['sl_cnt']}｜PF <b>{j_all['pf']}</b>)\n"
         f"━━━━━━━━━━━━━━\n"
-        + _row("v4_1h_48h", "1️⃣ 1H V4 旗艦｜48H+FVG+EMA20 (倫敦+尾盤 5R)") + "\n"
-        + _row("v4_1h_pdhl", "2️⃣ 1H V4 進化｜PDH/PDL 純iFVG (倫敦+尾盤 5R)") + "\n"
-        + _row("v4_1h_pwhl", "3️⃣ 1H V4 週線｜PWH/PWL 真FVG+20D (4R)") + "\n"
-        + _row("v4_15m_nypm", "4️⃣ 15m V4 尾盤｜12H雙向SMT+純iFVG (3.5R)") + "\n"
-        + _row("v4_5m_prop", "5️⃣ 5m V4 Prop｜6H NQ掃+iFVG+OTE61.8%") + "\n"
-        + _row("v4_5m_asia", "6️⃣ 5m V4 亞盤｜倫敦亞盤+OTE61.8%") + "\n"
+        + _row("v41_15m_uni", "1️⃣ 15m 獨角獸｜倫敦高低+破壞塊FVG (5R+2R減半)") + "\n"
+        + _row("v41_30m_48h", "2️⃣ 30m 黑馬｜48H+FVG+EMA20+1.5ATR (4R+剪刀)") + "\n"
+        + _row("v41_1h_48h",  "3️⃣ 1H 旗艦｜48H+FVG+EMA20 (5R+6h剪刀)") + "\n"
+        + _row("v41_1h_pdhl", "4️⃣ 1H 淨利王｜PDH/PDL 純iFVG (5R+6h剪刀)") + "\n"
+        + _row("v41_15m_ote", "5️⃣ 15m 尾盤｜12H+iFVG+OTE61.8% (2h剪刀)") + "\n"
+        + _row("v41_5m_prop", "6️⃣ 5m 12H Prop｜NQ掃+iFVG+EMA20+OTE61.8%") + "\n"
+        + _row("v41_5m_asia", "7️⃣ 5m 倫敦亞盤｜亞盤+EMA20+OTE61.8%") + "\n"
         + f"━━━━━━━━━━━━━━\n"
-        f"🗺 <b>明日 NQ V4 關鍵 ICT 流動性＆趨勢防線</b>\n"
-        f"• 日線 EMA20 (V4主濾網)：<code>{ema20_val:.2f}</code> → <b>{ema_bias}</b>\n"
+        f"🗺 <b>明日 NQ V4.1 關鍵 ICT 流動性＆趨勢防線</b>\n"
+        f"• 日線 EMA20 (V4.1主濾網)：<code>{ema20_val:.2f}</code> → <b>{ema_bias}</b>\n"
         f"• 20日 / 60日結構中軸：<code>{dr20_val:.1f}</code> / <code>{dr60_val:.1f}</code>\n"
         f"• 前週高/低 (PWL~PWH)：<code>{pwl_val:.2f} ~ {pwh_val:.2f}</code>\n"
         f"• 前日高/低 (PDL~PDH)：<code>{slv['pdl']} ~ {slv['pdh']}</code>\n"
         f"• 亞盤高/低 (Asia) ：<code>{slv['asia_low']} ~ {slv['asia_high']}</code>\n"
         f"• 午夜開盤 (00:00 ET)：<code>{slv['midnight_open']}</code>\n"
-        f"📒 <a href=\"https://ssuhsienli0111-crypto.github.io/nq-smt-telegram-monitor/\">點此開啟 V4 線上逐筆開單紀錄總表</a>"
+        f"📒 <a href=\"https://ssuhsienli0111-crypto.github.io/nq-smt-telegram-monitor/\">點此開啟 V4.1 線上逐筆開單紀錄總表</a>"
     )
     print(msg.replace("<b>", "").replace("</b>", "").replace("<code>", "").replace("</code>", ""))
     if "--notify" in sys.argv:
