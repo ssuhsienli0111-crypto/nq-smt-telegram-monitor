@@ -351,6 +351,8 @@ f_stepStream(TFStream s, bool isNewPer, bool isEndPer, float preAtr, float preCl
         if s.inited and not s.pushed
             // Holiday early-close / missing final 1m bar fallback: archive bar cleanly without stale reopen entry!
             f_pushExact(s, preAtr, preClose, nativeAtrOpt, true)
+        s.inited    := true
+        s.pushed    := false
         s.curOpenMs := time
         s.curO      := open
         s.curH      := high
@@ -360,8 +362,6 @@ f_stepStream(TFStream s, bool isNewPer, bool isEndPer, float preAtr, float preCl
         s.curEsL    := esL1
         s.curYmH    := ymH1
         s.curYmL    := ymL1
-        s.inited    := true
-        s.pushed    := false
     else
         s.curH   := math.max(s.curH, high)
         s.curL   := math.min(s.curL, low)
@@ -482,10 +482,10 @@ f_evalSignal(TFStream s, int liqType, float extNqH, float extNqL, float extEsH, 
         if trigType == 0
             bConf := c0 > o0 and not na(nqRL) and c0 > nqRL and ((l0 > h2) or ((c0 - o0) / bRange >= 0.55))
             sConf := c0 < o0 and not na(nqRH) and c0 < nqRH and ((h0 < l2) or ((o0 - c0) / bRange >= 0.55))
-        else if trigType == 1
+        if trigType == 1
             bConf := c0 > o0 and l0 > h2 and not na(nqRL) and c0 > nqRL
             sConf := c0 < o0 and h0 < l2 and not na(nqRH) and c0 < nqRH
-        else if trigType == 2
+        if trigType == 2
             if bSMT and bHtf
                 for k = 1 to 12
                     if k + 2 < sz and array.get(s.hArr, k) < array.get(s.lArr, k + 2)
@@ -514,7 +514,7 @@ f_evalSignal(TFStream s, int liqType, float extNqH, float extNqL, float extEsH, 
                             if not brk
                                 sConf := true
                                 break
-        else if trigType == 3
+        if trigType == 3
             if bSMT and bHtf and c0 > o0 and l0 > h2
                 float fLo = h2
                 float fHi = l0
@@ -635,7 +635,6 @@ f_tryOpen(ArbState stObj, int idx, bool enabled, bool closedNow, TFStream s, int
                         else
                             stObj.lastShortMs := time
                         string nm = array.get(engName, idx)
-                        array.set(eNote, idx, isLim ? (sigD == 1 ? "📌 掛多 " + str.tostring(ep, "#.0") : "📌 掛空 " + str.tostring(ep, "#.0")) : (sigD == 1 ? "🟢 多倉持倉" : "🔴 空倉持倉"))
                         string actHead = isLim ? (sigD == 1 ? "📌 V4.3.1 總控掛多｜" : "📌 V4.3.1 總控掛空｜") : (sigD == 1 ? "🟢 V4.3.1 總控做多｜" : "🔴 V4.3.1 總控做空｜")
                         if showLbls
                             label.new(bar_index, sigD == 1 ? low : high, (isLim ? "📌 " : sigD == 1 ? "🟢 " : "🔴 ") + nm + "\n" + str.tostring(ep, "#.00") + " (" + str.tostring(rr, "#.#") + "R)", style=sigD == 1 ? label.style_label_up : label.style_label_down, color=isLim ? color.new(color.olive, 10) : sigD == 1 ? color.new(color.teal, 5) : color.new(color.red, 5), textcolor=color.white, size=size.small)
@@ -643,6 +642,7 @@ f_tryOpen(ArbState stObj, int idx, bool enabled, bool closedNow, TFStream s, int
                         string swgTag = array.get(engSwing, idx) ? "🌊長線波段" : "⚡日內主力"
                         string msg = actHead + nm + " (" + swgTag + " " + str.tostring(rr, "#.#") + "R)\n🎯 " + (isLim ? "掛單價：" : "進場價：") + str.tostring(ep, "#.00") + "｜等風險口數：" + f_sizeText(risk) + "\n🛑 停損：" + str.tostring(finSL, "#.00") + " (-" + str.tostring(risk, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(finBE, "#.00") + (partR > 0 ? ("｜💰 減半(+2R)：" + str.tostring(finPt, "#.00")) : "") + "\n🏆 目標 TP：" + str.tostring(finTP, "#.00") + "\n🧲 前方磁鐵：" + dolStr + "\n🧠 總控防打架：✅ 通過 (0衝突｜今日SL " + str.tostring(stObj.daySL) + "/" + str.tostring(arbDailySL) + ")"
                         f_pushMsg(stObj, msg)
+                        array.set(eNote, idx, isLim ? (sigD == 1 ? "📌 掛多 " + str.tostring(ep, "#.0") : "📌 掛空 " + str.tostring(ep, "#.0")) : (sigD == 1 ? "🟢 多倉持倉" : "🔴 空倉持倉"))
                     else if arbRes == 1
                         stObj.blkKill += 1
                         array.set(eNote, idx, "🔒 熔斷攔截")
