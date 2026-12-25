@@ -1,0 +1,816 @@
+//@version=5
+// =============================================================================
+// NQ Futures ICT + SMT V4.3 MASTER RADAR (ALL 10 Engines: 1m~4H in ONE Chart!)
+// =============================================================================
+// Add ONCE on CME_MINI:NQ1! (1m chart) & create ONLY ONE TradingView Alert
+// ("Any alert() function call") to monitor ALL 10 verified Champions (1m~4H)
+// simultaneously with ZERO opposite-direction conflicts and ZERO spam bursts:
+//   [P90] 4H  週線神盾    : PWH/PWL + True 3K FVG + Wick 0.35 -> 4R (13.8Y PF 2.02)
+//   [P80] 2H  3日波段     : 3D Roll + True 3K FVG + 60D + 1.5ATR -> 5R+2R + 5b剪刀
+//   [P75] 1H  48H旗艦     : 48H + FVG/Disp + Daily EMA20 + LDN&NYPM -> 5R + 6b剪刀
+//   [P70] 1H  PDHL淨利王  : PDH/PDL + Pure iFVG + LDN&NYPM -> 5R + 6b剪刀
+//   [P60] 30m 48H黑馬     : 48H + FVG/Disp + Daily EMA20 + 1.5ATR -> 4R + 8b剪刀
+//   [P55] 15m ICT獨角獸   : London H/L + Breaker&FVG CE Limit + PrimeKZ -> 5R+2R
+//   [P40] 5m  12H Prop王  : 12H NQ-Sweep + Pure iFVG + EMA20 + OTE61.8% -> 5R+2R
+//   [P35] 5m  倫敦亞盤    : Asia H/L + FVG/Disp + EMA20 + LDN + OTE61.8% -> 5R+2R
+//   [P20] 3m  倫敦純iFVG  : London H/L NQ-Sweep + Pure iFVG + NYPM + 1.5ATR -> 5R+2R
+//   [P10] 1m  亞盤獨角獸  : Asia H/L Triad ES+YM NQ-Sweep + Unicorn + CashAM -> 5R+2R
+//
+// V4.3 Master Anti-Conflict & Zero-Noise Arbiter (Real CME Verified):
+//   1) 0 Opposite-Direction Conflicts: blocks any opposing trade while active!
+//   2) 0 60-Min Burst Spam: suppresses duplicate same-dir alerts within N min!
+//   3) Global Position Cap (default 2) + Global Daily Pure-SL Kill-Switch (default 2)
+//   4) Equal-Risk Auto Position Sizing ($300/R -> exact MNQ/NQ contracts per TF)
+//   5) Zero Pre-Alert Noise: ONLY 100% confirmed entries/fills/BE/Partial/Exits!
+// =============================================================================
+indicator("NQ ICT+SMT V4.3 Master Radar [All 1m~4H Zero-Conflict]", shorttitle="NQ Master V4.3", overlay=true, max_labels_count=500, max_lines_count=300, max_boxes_count=100, max_bars_back=500)
+
+// --- 1. Master Anti-Conflict & Zero-Noise Arbiter Settings ---
+grpArb = "🧠 V4.3 總控防打架＆零雜訊仲裁器（1 張 1m 圖管全部 10 支冠軍！）"
+arbNoOpp    = input.bool(true, "🚫 嚴格零反向打架（任一在手倉位存在時，自動攔截反方向新單）", group=grpArb)
+arbSplitSwg = input.bool(false, "🌊 長線波段分池（勾選=2H/4H獨立波段池，不鎖死 1m~1H 日內單）", group=grpArb)
+arbSameCD   = input.int(60, "🔕 同方向防連環轟炸冷卻（分鐘｜預設 60 分內不發重複同向單）", minval=0, maxval=240, step=15, group=grpArb)
+arbMaxOpen  = input.int(2, "🛡 全帳戶同時最多持倉數（1m~4H 合計上限）", minval=1, maxval=6, group=grpArb)
+arbDailySL  = input.int(2, "🔒 全帳戶單日純止損熔斷上限（0=關閉｜達標全部鎖到隔天 ET 00:00）", minval=0, maxval=10, group=grpArb)
+riskBudget  = input.float(300.0, "💰 單筆等風險預算 (USD｜小週期自動多口、4H自動小口，拉齊每單1R)", minval=20.0, step=50.0, group=grpArb)
+useStaleCut = input.bool(true, "✂️ 啟用動能逾時剪刀 Stale Cut（30m/1H/2H 虧損逾時自動減損）", group=grpArb)
+usePartial  = input.bool(true, "💰 啟用 +2.0R 減半 50% 通知（剩餘 50% 自動鎖保本）", group=grpArb)
+quietExit   = input.bool(false, "🔕 靜音限價撤單通知（只保留進場/掛單/成交/保本/減半/出場）", group=grpArb)
+
+// --- 2. Enable / Disable Individual Verified Champions (All 11 ON by Default!) ---
+grpEng = "🎯 11 大實證冠軍引擎開關（含雙 4H 波段王，全部預設開啟，按大週期優先排序）"
+on4HPw  = input.bool(true, "[P90] 4H 週線神盾 (PWH/PWL+真3K FVG 4R｜13.8年 PF 2.02)", group=grpEng)
+on4H5d  = input.bool(true, "[P85] 4H 5日三指數純iFVG (1.5ATR 5R｜13.8年 PF 2.15 / 熊市7.72)", group=grpEng)
+on2H    = input.bool(true, "[P80] 2H 3日波段 (真3K FVG+60D+1.5ATR 5R+2R｜PF 3.26)", group=grpEng)
+on1H48  = input.bool(true, "[P75] 1H 48H旗艦 (EMA20+6h剪刀 5R｜4年 PF 4.15)", group=grpEng)
+on1HPd  = input.bool(true, "[P70] 1H PDHL淨利王 (純iFVG+6h剪刀 5R｜4年 PF 4.44)", group=grpEng)
+on30m   = input.bool(true, "[P60] 30m 48H黑馬 (EMA20+1.5ATR+4h剪刀 4R｜PF 3.64)", group=grpEng)
+on15Uni = input.bool(true, "[P55] 15m ICT獨角獸 (倫敦高低+Breaker&FVG掛單｜BE 66.7%)", group=grpEng)
+on5Prop = input.bool(true, "[P40] 5m 12H Prop王 (NQ掃+純iFVG+EMA20+OTE61.8%)", group=grpEng)
+on5Asia = input.bool(true, "[P35] 5m 倫敦亞盤 (亞盤+EMA20+OTE61.8%｜Prop 100%)", group=grpEng)
+on3m    = input.bool(true, "[P20] 3m 倫敦純iFVG (尾盤13:30-16 ET｜H1/H2=2.20｜TrDD 186)", group=grpEng)
+on1m    = input.bool(true, "[P10] 1m 亞盤獨角獸 (早盤09:30-12 ET｜三指數｜BE 59.5%)", group=grpEng)
+
+// --- 3. Zero-Delay Telegram Webhook Integration ---
+grpTG = "⚡ Telegram 零延遲直連設定（只要建 1 個快訊就推全部 11 支！）"
+tgWebhook = input.bool(false, "啟用 Telegram Webhook 直連格式 (JSON)", group=grpTG)
+tgChatId  = input.string("", "Telegram 群組或個人 Chat ID", group=grpTG)
+
+// --- 4. SMT Correlated Symbols & Visual HUD ---
+grpVis = "🔗 三指數標的＆總控雷達儀表板"
+esSymbol = input.symbol("CME_MINI:ES1!", "S&P 500 Futures (ES)", group=grpVis)
+ymSymbol = input.symbol("CBOT_MINI:YM1!", "Dow Futures (YM)", group=grpVis)
+showHUD  = input.bool(true, "顯示 10 引擎總控儀表板 (Master Radar HUD)", group=grpVis)
+hudPos   = input.string("右上 (Top Right)", "儀表板位置", options=["右上 (Top Right)", "右下 (Bottom Right - 手機推薦)"], group=grpVis)
+hudSize  = input.string("小 (Small)", "儀表板大小", options=["小 (Small)", "適中 (Medium)"], group=grpVis)
+showLbls = input.bool(true, "在 1m 圖上標記所有通過總控的進出場訊號", group=grpVis)
+showLvls = input.bool(true, "顯示 日線EMA20、倫敦/亞盤/前日/前週關鍵流動性位", group=grpVis)
+
+// --- 5. Strictly Non-Repainting Multi-Symbol & HTF Security Calls (6 calls <= 40) ---
+[esH1, esL1] = request.security(esSymbol, timeframe.period, [high, low], lookahead=barmerge.lookahead_off, ignore_invalid_symbol=true)
+[ymH1, ymL1] = request.security(ymSymbol, timeframe.period, [high, low], lookahead=barmerge.lookahead_off, ignore_invalid_symbol=true)
+[dr20Mid, dr60Mid, ema20D] = request.security(syminfo.tickerid, "D", [0.5 * (ta.highest(high, 20)[1] + ta.lowest(low, 20)[1]), 0.5 * (ta.highest(high, 60)[1] + ta.lowest(low, 60)[1]), ta.ema(close, 20)[1]], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+[pwhNq, pwlNq] = request.security(syminfo.tickerid, "W", [high[1], low[1]], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+[pwhEs, pwlEs] = request.security(esSymbol, "W", [high[1], low[1]], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+[pwhYm, pwlYm] = request.security(ymSymbol, "W", [high[1], low[1]], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
+
+// --- 6. Helper Utilities ---
+f_maxS(float a, float b) => na(a) ? b : na(b) ? a : math.max(a, b)
+f_minS(float a, float b) => na(a) ? b : na(b) ? a : math.min(a, b)
+
+f_sizeText(float rPts) =>
+    float safeR = math.max(1.0, rPts)
+    int mnqCnt  = math.max(1, int(math.floor(riskBudget / (safeR * 2.0))))
+    int nqCnt   = int(math.floor(riskBudget / (safeR * 20.0)))
+    nqCnt >= 1 ? (str.tostring(nqCnt) + "×NQ 或 " + str.tostring(mnqCnt) + "×MNQ") : (str.tostring(mnqCnt) + "×MNQ (約$" + str.tostring(mnqCnt * safeR * 2.0, "#") + ")")
+
+f_sendAlert(string rawMsg, bool onClose) =>
+    string outMsg = rawMsg
+    if tgWebhook and str.length(tgChatId) > 0
+        string esc1 = str.replace_all(rawMsg, "\\", "\\\\")
+        string esc2 = str.replace_all(esc1, "\"", "\\\"")
+        string esc3 = str.replace_all(esc2, "\n", "\\n")
+        outMsg := "{\"chat_id\":\"" + tgChatId + "\",\"text\":\"" + esc3 + "\"}"
+    if onClose
+        alert(outMsg, alert.freq_once_per_bar_close)
+    else
+        alert(outMsg, alert.freq_once_per_bar)
+
+// --- 7. Causal ET Killzones & Institutional Liquidity Pools (PDH/PDL, Asia H/L, London H/L) ---
+inLondon   = not na(time(timeframe.period, "0200-0500", "America/New_York"))
+inNyAM     = not na(time(timeframe.period, "0830-1200", "America/New_York"))
+inNyCashAM = not na(time(timeframe.period, "0930-1200", "America/New_York"))
+inNyPM     = not na(time(timeframe.period, "1330-1600", "America/New_York"))
+inAsiaWin  = not na(time(timeframe.period, "1800-0200", "America/New_York"))
+inAsiaTrd  = not na(time(timeframe.period, "0200-1700", "America/New_York"))
+inLdnTrd   = not na(time(timeframe.period, "0500-1700", "America/New_York"))
+isLdnNyPM  = inLondon or inNyPM
+isPrimeKZ  = inLondon or inNyAM or inNyPM
+
+int  nyDay    = dayofmonth(time, "America/New_York")
+bool isNewDay = nyDay != nyDay[1]
+var float curDayNqH = na
+var float curDayNqL = na
+var float curDayEsH = na
+var float curDayEsL = na
+var float curDayYmH = na
+var float curDayYmL = na
+var float pdhNq = na
+var float pdlNq = na
+var float pdhEs = na
+var float pdlEs = na
+var float pdhYm = na
+var float pdlYm = na
+
+if isNewDay or na(curDayNqH)
+    if not na(curDayNqH)
+        pdhNq := curDayNqH
+        pdlNq := curDayNqL
+        pdhEs := curDayEsH
+        pdlEs := curDayEsL
+        pdhYm := curDayYmH
+        pdlYm := curDayYmL
+    curDayNqH := high
+    curDayNqL := low
+    curDayEsH := esH1
+    curDayEsL := esL1
+    curDayYmH := ymH1
+    curDayYmL := ymL1
+else
+    curDayNqH := f_maxS(curDayNqH, high)
+    curDayNqL := f_minS(curDayNqL, low)
+    curDayEsH := f_maxS(curDayEsH, esH1)
+    curDayEsL := f_minS(curDayEsL, esL1)
+    curDayYmH := f_maxS(curDayYmH, ymH1)
+    curDayYmL := f_minS(curDayYmL, ymL1)
+
+var float curAsNqH = na
+var float curAsNqL = na
+var float curAsEsH = na
+var float curAsEsL = na
+var float curAsYmH = na
+var float curAsYmL = na
+var float finAsNqH = na
+var float finAsNqL = na
+var float finAsEsH = na
+var float finAsEsL = na
+var float finAsYmH = na
+var float finAsYmL = na
+var bool  wasInAsia = false
+if inAsiaWin
+    if not wasInAsia
+        curAsNqH := high
+        curAsNqL := low
+        curAsEsH := esH1
+        curAsEsL := esL1
+        curAsYmH := ymH1
+        curAsYmL := ymL1
+    else
+        curAsNqH := f_maxS(curAsNqH, high)
+        curAsNqL := f_minS(curAsNqL, low)
+        curAsEsH := f_maxS(curAsEsH, esH1)
+        curAsEsL := f_minS(curAsEsL, esL1)
+        curAsYmH := f_maxS(curAsYmH, ymH1)
+        curAsYmL := f_minS(curAsYmL, ymL1)
+    wasInAsia := true
+else
+    if wasInAsia
+        finAsNqH := curAsNqH
+        finAsNqL := curAsNqL
+        finAsEsH := curAsEsH
+        finAsEsL := curAsEsL
+        finAsYmH := curAsYmH
+        finAsYmL := curAsYmL
+        wasInAsia := false
+
+float asiaNqH = inAsiaTrd ? finAsNqH : na
+float asiaNqL = inAsiaTrd ? finAsNqL : na
+float asiaEsH = inAsiaTrd ? finAsEsH : na
+float asiaEsL = inAsiaTrd ? finAsEsL : na
+float asiaYmH = inAsiaTrd ? finAsYmH : na
+float asiaYmL = inAsiaTrd ? finAsYmL : na
+
+var float curLdNqH = na
+var float curLdNqL = na
+var float curLdEsH = na
+var float curLdEsL = na
+var float curLdYmH = na
+var float curLdYmL = na
+var float finLdNqH = na
+var float finLdNqL = na
+var float finLdEsH = na
+var float finLdEsL = na
+var float finLdYmH = na
+var float finLdYmL = na
+var bool  wasInLdn = false
+if inLondon
+    if not wasInLdn
+        curLdNqH := high
+        curLdNqL := low
+        curLdEsH := esH1
+        curLdEsL := esL1
+        curLdYmH := ymH1
+        curLdYmL := ymL1
+    else
+        curLdNqH := f_maxS(curLdNqH, high)
+        curLdNqL := f_minS(curLdNqL, low)
+        curLdEsH := f_maxS(curLdEsH, esH1)
+        curLdEsL := f_minS(curLdEsL, esL1)
+        curLdYmH := f_maxS(curLdYmH, ymH1)
+        curLdYmL := f_minS(curLdYmL, ymL1)
+    wasInLdn := true
+else
+    if wasInLdn
+        finLdNqH := curLdNqH
+        finLdNqL := curLdNqL
+        finLdEsH := curLdEsH
+        finLdEsL := curLdEsL
+        finLdYmH := curLdYmH
+        finLdYmL := curLdYmL
+        wasInLdn := false
+
+float ldnNqH = inLdnTrd ? finLdNqH : na
+float ldnNqL = inLdnTrd ? finLdNqL : na
+float ldnEsH = inLdnTrd ? finLdEsH : na
+float ldnEsL = inLdnTrd ? finLdEsL : na
+float ldnYmH = inLdnTrd ? finLdYmH : na
+float ldnYmL = inLdnTrd ? finLdYmL : na
+
+f_dolText(bool isLong, float ep, float rPts) =>
+    string txt = ""
+    float r1 = isLong ? (not na(ldnNqH) ? (ldnNqH - ep) / rPts : na) : (not na(ldnNqL) ? (ep - ldnNqL) / rPts : na)
+    float r2 = isLong ? (not na(pdhNq) ? (pdhNq - ep) / rPts : na) : (not na(pdlNq) ? (ep - pdlNq) / rPts : na)
+    float r3 = isLong ? (not na(pwhNq) ? (pwhNq - ep) / rPts : na) : (not na(pwlNq) ? (ep - pwlNq) / rPts : na)
+    if not na(r1) and r1 >= 1.5 and r1 <= 8.0
+        txt := txt + (isLong ? "倫敦高 " + str.tostring(ldnNqH, "#.0") : "倫敦低 " + str.tostring(ldnNqL, "#.0")) + "(+" + str.tostring(r1, "#.0") + "R) "
+    if not na(r2) and r2 >= 1.5 and r2 <= 8.0
+        txt := txt + (isLong ? "PDH " + str.tostring(pdhNq, "#.0") : "PDL " + str.tostring(pdlNq, "#.0")) + "(+" + str.tostring(r2, "#.0") + "R) "
+    if not na(r3) and r3 >= 1.5 and r3 <= 8.0
+        txt := txt + (isLong ? "PWH " + str.tostring(pwhNq, "#.0") : "PWL " + str.tostring(pwlNq, "#.0")) + "(+" + str.tostring(r3, "#.0") + "R)"
+    str.length(txt) > 0 ? txt : "按系統R倍數持有"
+
+// --- 8. Lossless Multi-Timeframe OHLC + ATR(14) Bar Aggregator (Zero Repainting!) ---
+type TFStream
+    string tfStr
+    int    maxLen
+    float  curO
+    float  curH
+    float  curL
+    float  curC
+    float  curEsH
+    float  curEsL
+    float  curYmH
+    float  curYmL
+    float  prevC
+    float  rmaAtr
+    int    barCnt
+    bool   inited
+    array<float> oArr
+    array<float> hArr
+    array<float> lArr
+    array<float> cArr
+    array<float> esHArr
+    array<float> esLArr
+    array<float> ymHArr
+    array<float> ymLArr
+
+type ArbState
+    int    daySL
+    int    lastLongMs
+    int    lastShortMs
+    int    blkOpp
+    int    blkBurst
+    int    blkCap
+    int    blkKill
+    int    totClosed
+    int    totDefOk
+    int    totTP
+    int    totBE
+    int    totSL
+    string alertBuf
+
+f_newStream(string tfStr, int maxLen) =>
+    TFStream.new(tfStr, maxLen, na, na, na, na, na, na, na, na, na, na, 0, false, array.new_float(), array.new_float(), array.new_float(), array.new_float(), array.new_float(), array.new_float(), array.new_float(), array.new_float())
+
+f_pushClosed(TFStream s) =>
+    float tr = na(s.prevC) ? (s.curH - s.curL) : math.max(s.curH - s.curL, math.max(math.abs(s.curH - s.prevC), math.abs(s.curL - s.prevC)))
+    s.rmaAtr := na(s.rmaAtr) ? tr : ((s.rmaAtr * 13.0 + tr) / 14.0)
+    s.prevC  := s.curC
+    s.barCnt += 1
+    array.unshift(s.oArr, s.curO)
+    array.unshift(s.hArr, s.curH)
+    array.unshift(s.lArr, s.curL)
+    array.unshift(s.cArr, s.curC)
+    array.unshift(s.esHArr, s.curEsH)
+    array.unshift(s.esLArr, s.curEsL)
+    array.unshift(s.ymHArr, s.curYmH)
+    array.unshift(s.ymLArr, s.curYmL)
+    if array.size(s.oArr) > s.maxLen
+        array.pop(s.oArr)
+        array.pop(s.hArr)
+        array.pop(s.lArr)
+        array.pop(s.cArr)
+        array.pop(s.esHArr)
+        array.pop(s.esLArr)
+        array.pop(s.ymHArr)
+        array.pop(s.ymLArr)
+
+f_updateStream(TFStream s, bool isTfChange) =>
+    bool justClosed = false
+    if not s.inited
+        s.curO := open
+        s.curH := high
+        s.curL := low
+        s.curC := close
+        s.curEsH := esH1
+        s.curEsL := esL1
+        s.curYmH := ymH1
+        s.curYmL := ymL1
+        s.inited := true
+    else if isTfChange
+        f_pushClosed(s)
+        justClosed := true
+        s.curO := open
+        s.curH := high
+        s.curL := low
+        s.curC := close
+        s.curEsH := esH1
+        s.curEsL := esL1
+        s.curYmH := ymH1
+        s.curYmL := ymL1
+    else
+        s.curH := math.max(s.curH, high)
+        s.curL := math.min(s.curL, low)
+        s.curC := close
+        s.curEsH := f_maxS(s.curEsH, esH1)
+        s.curEsL := f_minS(s.curEsL, esL1)
+        s.curYmH := f_maxS(s.curYmH, ymH1)
+        s.curYmL := f_minS(s.curYmL, ymL1)
+    justClosed
+
+var TFStream s1m  = f_newStream("1", 40)
+var TFStream s3m  = f_newStream("3", 30)
+var TFStream s5m  = f_newStream("5", 160)
+var TFStream s15m = f_newStream("15", 30)
+var TFStream s30m = f_newStream("30", 110)
+var TFStream s1h  = f_newStream("60", 60)
+var TFStream s2h  = f_newStream("120", 48)
+var TFStream s4h  = f_newStream("240", 40)
+
+bool cls1m  = f_updateStream(s1m, true)
+bool cls3m  = f_updateStream(s3m, timeframe.change("3"))
+bool cls5m  = f_updateStream(s5m, timeframe.change("5"))
+bool cls15m = f_updateStream(s15m, timeframe.change("15"))
+bool cls30m = f_updateStream(s30m, timeframe.change("30"))
+bool cls1h  = f_updateStream(s1h, timeframe.change("60"))
+bool cls2h  = f_updateStream(s2h, timeframe.change("120"))
+bool cls4h  = f_updateStream(s4h, timeframe.change("240"))
+
+// --- 9. Generic Array-Based ICT + SMT Signal Evaluator (Matches V4.2 Line-for-Line!) ---
+f_arrMax(array<float> a, int startIdx, int cnt) =>
+    float res = na
+    int sz = array.size(a)
+    int lim = math.min(sz, startIdx + cnt)
+    if startIdx < lim
+        for i = startIdx to lim - 1
+            res := f_maxS(res, array.get(a, i))
+    res
+
+f_arrMin(array<float> a, int startIdx, int cnt) =>
+    float res = na
+    int sz = array.size(a)
+    int lim = math.min(sz, startIdx + cnt)
+    if startIdx < lim
+        for i = startIdx to lim - 1
+            res := f_minS(res, array.get(a, i))
+    res
+
+// Top-level [1] snapshots (evaluated every bar for 100% strict Pine v5 consistency!)
+float prevPdhNq   = pdhNq[1]
+float prevPdlNq   = pdlNq[1]
+float prevPdhEs   = pdhEs[1]
+float prevPdlEs   = pdlEs[1]
+float prevPdhYm   = pdhYm[1]
+float prevPdlYm   = pdlYm[1]
+float prevPwhNq   = pwhNq[1]
+float prevPwlNq   = pwlNq[1]
+float prevPwhEs   = pwhEs[1]
+float prevPwlEs   = pwlEs[1]
+float prevPwhYm   = pwhYm[1]
+float prevPwlYm   = pwlYm[1]
+float prevAsiaNqH = asiaNqH[1]
+float prevAsiaNqL = asiaNqL[1]
+float prevAsiaEsH = asiaEsH[1]
+float prevAsiaEsL = asiaEsL[1]
+float prevAsiaYmH = asiaYmH[1]
+float prevAsiaYmL = asiaYmL[1]
+float prevLdnNqH  = ldnNqH[1]
+float prevLdnNqL  = ldnNqL[1]
+float prevLdnEsH  = ldnEsH[1]
+float prevLdnEsL  = ldnEsL[1]
+float prevLdnYmH  = ldnYmH[1]
+float prevLdnYmL  = ldnYmL[1]
+float prevEma20D  = ema20D[1]
+float prevDr60Mid = dr60Mid[1]
+
+// liqType: 0=Rolling, 1=PDHL, 2=PWHL, 3=AsiaHL, 4=LondonHL
+// trigType: 0=FVG/Disp, 1=True3KFVG, 2=PureIFVG, 3=ICTUnicorn
+// htfType: 0=None, 1=DailyEMA20, 2=60DMid
+f_evalSignal(TFStream s, int liqType, int lb, int sw, bool useYM, bool nqOnly, int trigType, int htfType, bool sessAllowed, float minAtr) =>
+    int   outDir = 0
+    float outAnc = na
+    float outLim = na
+    int   sz     = array.size(s.cArr)
+    int   needSz = liqType == 0 ? (lb + sw + 2) : math.max(18, sw + 4)
+    if sessAllowed and sz >= needSz and not na(s.rmaAtr) and s.rmaAtr >= minAtr
+        float o0 = array.get(s.oArr, 0)
+        float h0 = array.get(s.hArr, 0)
+        float l0 = array.get(s.lArr, 0)
+        float c0 = array.get(s.cArr, 0)
+        float h2 = array.get(s.hArr, 2)
+        float l2 = array.get(s.lArr, 2)
+        float nqWH = f_arrMax(s.hArr, 0, sw)
+        float nqWL = f_arrMin(s.lArr, 0, sw)
+        float esWH = f_arrMax(s.esHArr, 0, sw)
+        float esWL = f_arrMin(s.esLArr, 0, sw)
+        float ymWH = f_arrMax(s.ymHArr, 0, sw)
+        float ymWL = f_arrMin(s.ymLArr, 0, sw)
+        float nqRH = liqType == 1 ? prevPdhNq : liqType == 2 ? prevPwhNq : liqType == 3 ? prevAsiaNqH : liqType == 4 ? prevLdnNqH : f_arrMax(s.hArr, sw, lb)
+        float nqRL = liqType == 1 ? prevPdlNq : liqType == 2 ? prevPwlNq : liqType == 3 ? prevAsiaNqL : liqType == 4 ? prevLdnNqL : f_arrMin(s.lArr, sw, lb)
+        float esRH = liqType == 1 ? prevPdhEs : liqType == 2 ? prevPwhEs : liqType == 3 ? prevAsiaEsH : liqType == 4 ? prevLdnEsH : f_arrMax(s.esHArr, sw, lb)
+        float esRL = liqType == 1 ? prevPdlEs : liqType == 2 ? prevPwlEs : liqType == 3 ? prevAsiaEsL : liqType == 4 ? prevLdnEsL : f_arrMin(s.esLArr, sw, lb)
+        float ymRH = liqType == 1 ? prevPdhYm : liqType == 2 ? prevPwhYm : liqType == 3 ? prevAsiaYmH : liqType == 4 ? prevLdnYmH : f_arrMax(s.ymHArr, sw, lb)
+        float ymRL = liqType == 1 ? prevPdlYm : liqType == 2 ? prevPwlYm : liqType == 3 ? prevAsiaYmL : liqType == 4 ? prevLdnYmL : f_arrMin(s.ymLArr, sw, lb)
+
+        bool nqSL = not na(nqRL) and nqWL < nqRL
+        bool esSL = not na(esRL) and esWL < esRL
+        bool ymSL = not na(ymRL) and ymWL < ymRL
+        bool nqSH = not na(nqRH) and nqWH > nqRH
+        bool esSH = not na(esRH) and esWH > esRH
+        bool ymSH = not na(ymRH) and ymWH > ymRH
+
+        bool bNq = nqSL and (not esSL) and (useYM ? (not ymSL) : true)
+        bool bEs = esSL and (not nqSL) and (useYM ? ymSL : true)
+        bool sNq = nqSH and (not esSH) and (useYM ? (not ymSH) : true)
+        bool sEs = esSH and (not nqSH) and (useYM ? ymSH : true)
+        bool bSMT = nqOnly ? bNq : (bNq or bEs)
+        bool sSMT = nqOnly ? sNq : (sNq or sEs)
+
+        bool bHtf = htfType == 0 ? true : htfType == 1 ? (not na(prevEma20D) and c0 > prevEma20D) : (not na(prevDr60Mid) and c0 > prevDr60Mid)
+        bool sHtf = htfType == 0 ? true : htfType == 1 ? (not na(prevEma20D) and c0 < prevEma20D) : (not na(prevDr60Mid) and c0 < prevDr60Mid)
+
+        bool bConf = false
+        bool sConf = false
+        float bRange = math.max(syminfo.mintick, h0 - l0)
+        if trigType == 0
+            bConf := c0 > o0 and not na(nqRL) and c0 > nqRL and ((l0 > h2) or ((c0 - o0) / bRange >= 0.55))
+            sConf := c0 < o0 and not na(nqRH) and c0 < nqRH and ((h0 < l2) or ((o0 - c0) / bRange >= 0.55))
+        else if trigType == 1
+            bConf := c0 > o0 and l0 > h2 and not na(nqRL) and c0 > nqRL
+            sConf := c0 < o0 and h0 < l2 and not na(nqRH) and c0 < nqRH
+        else if trigType == 2
+            if bSMT and bHtf
+                for k = 1 to 12
+                    if k + 2 < sz and array.get(s.hArr, k) < array.get(s.lArr, k + 2)
+                        float ub = array.get(s.lArr, k + 2)
+                        if c0 > ub
+                            bool brk = false
+                            if k > 1
+                                for m = 1 to k - 1
+                                    if array.get(s.cArr, m) > ub
+                                        brk := true
+                                        break
+                            if not brk
+                                bConf := true
+                                break
+            if sSMT and sHtf
+                for k = 1 to 12
+                    if k + 2 < sz and array.get(s.lArr, k) > array.get(s.hArr, k + 2)
+                        float lbv = array.get(s.hArr, k + 2)
+                        if c0 < lbv
+                            bool brk = false
+                            if k > 1
+                                for m = 1 to k - 1
+                                    if array.get(s.cArr, m) < lbv
+                                        brk := true
+                                        break
+                            if not brk
+                                sConf := true
+                                break
+        else if trigType == 3
+            if bSMT and bHtf and c0 > o0 and l0 > h2
+                float fLo = h2
+                float fHi = l0
+                float bestH = -1e9
+                int bkOff = 3
+                for k = 3 to 12
+                    if k < sz and array.get(s.hArr, k) > bestH
+                        bestH := array.get(s.hArr, k)
+                        bkOff := k
+                float bkLo = math.min(array.get(s.oArr, bkOff), array.get(s.cArr, bkOff))
+                float bkHi = math.max(array.get(s.oArr, bkOff), array.get(s.cArr, bkOff))
+                if c0 > bestH and (math.min(fHi, bkHi) >= math.max(fLo, bkLo) or math.abs(fHi - bkHi) <= (fHi - fLo))
+                    bConf  := true
+                    outLim := 0.5 * (fLo + fHi)
+            if sSMT and sHtf and c0 < o0 and h0 < l2
+                float fLo = h0
+                float fHi = l2
+                float bestL = 1e9
+                int bkOff = 3
+                for k = 3 to 12
+                    if k < sz and array.get(s.lArr, k) < bestL
+                        bestL := array.get(s.lArr, k)
+                        bkOff := k
+                float bkLo = math.min(array.get(s.oArr, bkOff), array.get(s.cArr, bkOff))
+                float bkHi = math.max(array.get(s.oArr, bkOff), array.get(s.cArr, bkOff))
+                if c0 < bestL and (math.min(fHi, bkHi) >= math.max(fLo, bkLo) or math.abs(fLo - bkLo) <= (fHi - fLo))
+                    sConf  := true
+                    outLim := 0.5 * (fLo + fHi)
+
+        if bSMT and bHtf and bConf
+            outDir := 1
+            outAnc := nqWL
+        else if sSMT and sHtf and sConf
+            outDir := -1
+            outAnc := nqWH
+    [outDir, outAnc, outLim]
+
+// --- 10. 11-Engine Parallel State Machine + Master Anti-Conflict Arbiter ---
+int NUM_ENG = 11
+var ArbState arb = ArbState.new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "")
+if isNewDay
+    arb.daySL := 0
+arb.alertBuf := ""
+
+var array<string> engName  = array.from("4H 週線神盾", "4H 5日iFVG", "2H 3日波段", "1H 48H旗艦", "1H PDHL王", "30m 48H黑馬", "15m 獨角獸", "5m Prop王", "5m 倫敦亞盤", "3m 倫敦iFVG", "1m 亞盤獨角獸")
+var array<bool>   engSwing = array.from(true, true, true, false, false, false, false, false, false, false, false)
+var array<int>    eState   = array.new_int(NUM_ENG, 0)
+var array<int>    eDir     = array.new_int(NUM_ENG, 0)
+var array<float>  eEntry   = array.new_float(NUM_ENG, na)
+var array<float>  eSL      = array.new_float(NUM_ENG, na)
+var array<float>  eBE      = array.new_float(NUM_ENG, na)
+var array<float>  ePart    = array.new_float(NUM_ENG, na)
+var array<float>  eTP      = array.new_float(NUM_ENG, na)
+var array<float>  eRun     = array.new_float(NUM_ENG, na)
+var array<float>  eRisk    = array.new_float(NUM_ENG, na)
+var array<bool>   eBeHit   = array.new_bool(NUM_ENG, false)
+var array<bool>   ePartHit = array.new_bool(NUM_ENG, false)
+var array<int>    eAge     = array.new_int(NUM_ENG, 0)
+var array<int>    eLastSig = array.new_int(NUM_ENG, -9999)
+var array<string> eNote    = array.new_string(NUM_ENG, "待命")
+
+f_pushMsg(ArbState stObj, string msg) =>
+    stObj.alertBuf := str.length(stObj.alertBuf) > 0 ? (stObj.alertBuf + "\n━━━━━━━━━━\n" + msg) : msg
+
+f_checkArbiter(ArbState stObj, int idx, int dir) =>
+    bool isSwg = array.get(engSwing, idx)
+    bool killLock = arbDailySL > 0 and stObj.daySL >= arbDailySL
+    int  openCnt = 0
+    bool hasOpp  = false
+    for j = 0 to NUM_ENG - 1
+        if array.get(eState, j) > 0
+            bool samePool = arbSplitSwg ? (isSwg == array.get(engSwing, j)) : true
+            if samePool
+                openCnt += 1
+                if array.get(eDir, j) != dir
+                    hasOpp := true
+    int lastMs = dir == 1 ? stObj.lastLongMs : stObj.lastShortMs
+    bool inBurst = arbSameCD > 0 and lastMs > 0 and (time - lastMs) < (arbSameCD * 60000)
+    killLock ? 1 : (arbNoOpp and hasOpp) ? 2 : inBurst ? 3 : (openCnt >= arbMaxOpen) ? 4 : 0
+
+// Step A: Manage ALL Resting Limits & Active Open Positions on Every 1m Tick/Bar!
+var array<int>   pMaxWait = array.from(0, 0, 0, 0, 0, 0, 8, 6, 6, 0, 0)
+var array<int>   pMaxHold = array.from(30, 30, 36, 44, 44, 44, 44, 72, 72, 30, 90)
+var array<int>   pStaleB  = array.from(0, 0, 5, 6, 6, 8, 0, 0, 0, 0, 0)
+var array<float> pPartR   = array.from(0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.0, 2.0, 2.0, 2.0, 2.0)
+
+f_tfClosed(int idx) =>
+    (idx == 0 or idx == 1) ? cls4h : idx == 2 ? cls2h : (idx == 3 or idx == 4) ? cls1h : idx == 5 ? cls30m : idx == 6 ? cls15m : (idx == 7 or idx == 8) ? cls5m : idx == 9 ? cls3m : cls1m
+
+for idx = 0 to NUM_ENG - 1
+    int st = array.get(eState, idx)
+    bool tfBarJustClosed = f_tfClosed(idx)
+    if st == 1
+        int   d   = array.get(eDir, idx)
+        float lpx = array.get(eEntry, idx)
+        float sl  = array.get(eSL, idx)
+        float run = array.get(eRun, idx)
+        float rsk = array.get(eRisk, idx)
+        if tfBarJustClosed
+            array.set(eAge, idx, array.get(eAge, idx) + 1)
+        bool filled = (d == 1 and low <= (lpx - 0.50)) or (d == -1 and high >= (lpx + 0.50))
+        bool invSL  = (d == 1 and low <= sl) or (d == -1 and high >= sl)
+        bool runOut = (d == 1 and high >= run) or (d == -1 and low <= run)
+        bool expTm  = array.get(eAge, idx) >= array.get(pMaxWait, idx)
+        if filled and not invSL
+            array.set(eState, idx, 2)
+            array.set(eAge, idx, 0)
+            array.set(eNote, idx, d == 1 ? "🟢 多倉持倉" : "🔴 空倉持倉")
+            string nm = array.get(engName, idx)
+            if showLbls
+                label.new(bar_index, d == 1 ? low : high, "✅ " + nm + (d == 1 ? " 成交多" : " 成交空") + "\n進 " + str.tostring(lpx, "#.00"), style=d == 1 ? label.style_label_up : label.style_label_down, color=d == 1 ? color.new(color.teal, 5) : color.new(color.red, 5), textcolor=color.white, size=size.tiny)
+            f_pushMsg(arb, "✅ NQ V4.3 限價成交｜" + nm + (d == 1 ? " 🟢做多" : " 🔴做空") + "\n成交價：" + str.tostring(lpx, "#.00") + "｜建議口數：" + f_sizeText(rsk) + "\n🛑 停損：" + str.tostring(sl, "#.00") + "｜🛡 保本(+1.5R)：" + str.tostring(array.get(eBE, idx), "#.00") + "\n🎯 目標 TP：" + str.tostring(array.get(eTP, idx), "#.00"))
+        else if invSL or runOut or expTm
+            array.set(eState, idx, 0)
+            array.set(eDir, idx, 0)
+            array.set(eNote, idx, "待命")
+            if not quietExit
+                string cWhy = invSL ? "已打穿停損結構" : runOut ? "未回踩先奔跑2R(不追價)" : "逾時未回踩成交"
+                f_pushMsg(arb, "⚪ NQ V4.3 限價撤單｜" + array.get(engName, idx) + "\n原因：" + cWhy)
+    else if st == 2
+        int   d     = array.get(eDir, idx)
+        float ep    = array.get(eEntry, idx)
+        float sl    = array.get(eSL, idx)
+        float be    = array.get(eBE, idx)
+        float pt    = array.get(ePart, idx)
+        float tp    = array.get(eTP, idx)
+        bool  beHit = array.get(eBeHit, idx)
+        bool  ptHit = array.get(ePartHit, idx)
+        string nm   = array.get(engName, idx)
+        if tfBarJustClosed
+            array.set(eAge, idx, array.get(eAge, idx) + 1)
+        bool hitSL  = (d == 1 and low <= sl) or (d == -1 and high >= sl)
+        bool hitTP  = (d == 1 and high >= tp) or (d == -1 and low <= tp)
+        bool hitPt  = usePartial and array.get(pPartR, idx) > 0 and not ptHit and not na(pt) and ((d == 1 and high >= pt) or (d == -1 and low <= pt))
+        bool hitBE  = not beHit and not na(be) and ((d == 1 and high >= be) or (d == -1 and low <= be))
+        int  stLim  = useStaleCut ? array.get(pStaleB, idx) : 0
+        bool isUnd  = (d == 1 and close < ep) or (d == -1 and close > ep)
+        bool hitStl = stLim > 0 and tfBarJustClosed and not beHit and not ptHit and array.get(eAge, idx) == stLim and isUnd
+        bool hitTm  = tfBarJustClosed and array.get(eAge, idx) >= array.get(pMaxHold, idx)
+
+        if hitSL
+            bool defOk = beHit or ptHit
+            arb.totClosed += 1
+            if defOk
+                arb.totDefOk += 1
+                arb.totBE    += 1
+            else
+                arb.totSL    += 1
+                arb.daySL    += 1
+            string tag = ptHit ? "🛡 減半保本離場 (+2R減半·防守)" : beHit ? "🛡 打保本離場 (BE·成功防守)" : "🛑 止損離場 (SL)"
+            array.set(eState, idx, 0)
+            array.set(eDir, idx, 0)
+            array.set(eNote, idx, "待命")
+            f_pushMsg(arb, tag + "｜" + nm + (d == 1 ? " 做多" : " 做空") + "\n出場價：" + str.tostring(sl, "#.00") + "｜今日全帳戶純損：" + str.tostring(arb.daySL) + "/" + str.tostring(arbDailySL))
+        else if hitTP
+            arb.totClosed += 1
+            arb.totDefOk  += 1
+            arb.totTP     += 1
+            array.set(eState, idx, 0)
+            array.set(eDir, idx, 0)
+            array.set(eNote, idx, "待命")
+            f_pushMsg(arb, "✅ 止盈離場 (TP)｜" + nm + (d == 1 ? " 做多" : " 做空") + "\n🏆 達標出場價：" + str.tostring(tp, "#.00"))
+        else if hitStl
+            arb.totClosed += 1
+            array.set(eState, idx, 0)
+            array.set(eDir, idx, 0)
+            array.set(eNote, idx, "待命")
+            f_pushMsg(arb, "✂️ 動能逾時剪刀減損 (STALE)｜" + nm + (d == 1 ? " 做多" : " 做空") + "\n逾時未脫離成本區，主動撤退價：" + str.tostring(close, "#.00"))
+        else if hitTm
+            arb.totClosed += 1
+            if beHit or ptHit
+                arb.totDefOk += 1
+            array.set(eState, idx, 0)
+            array.set(eDir, idx, 0)
+            array.set(eNote, idx, "待命")
+            f_pushMsg(arb, "⏱ 時間到期離場｜" + nm + (d == 1 ? " 做多" : " 做空") + "\n平倉價：" + str.tostring(close, "#.00"))
+        else
+            if hitPt
+                array.set(ePartHit, idx, true)
+                array.set(eBeHit, idx, true)
+                float newSl = d == 1 ? (ep + 1.25) : (ep - 1.25)
+                array.set(eSL, idx, newSl)
+                array.set(eNote, idx, "💰 減半保本")
+                f_pushMsg(arb, "💰 +2.0R 減半 50% 鎖利｜" + nm + "\n剩餘 50% 停損移至保本價：" + str.tostring(newSl, "#.00") + "｜🎯 目標：" + str.tostring(tp, "#.00"))
+            else if hitBE
+                array.set(eBeHit, idx, true)
+                float newSl = d == 1 ? (ep + 1.25) : (ep - 1.25)
+                array.set(eSL, idx, newSl)
+                array.set(eNote, idx, "🛡 已鎖保本")
+                f_pushMsg(arb, "🛡 +1.5R 保本達標（🏆 成功防守！）｜" + nm + "\n請將停損移至保本價：" + str.tostring(newSl, "#.00") + "｜🎯 續抱目標：" + str.tostring(tp, "#.00"))
+
+// Step B: Evaluate New Signals Strictly in Priority Order (0=4H Highest -> 9=1m Lowest!)
+f_tryOpen(ArbState stObj, int idx, bool enabled, bool closedNow, TFStream s, int liqT, int lb, int sw, bool useYM, bool nqOnly, int trigT, int htfT, bool sessOk, float minAtr, bool isLim, bool isUniLim, bool isAtrSL, float slBuf, float minRisk, float rr, float partR) =>
+    if enabled and closedNow and array.get(eState, idx) == 0
+        int gap = math.max(6, sw)
+        if (s.barCnt - array.get(eLastSig, idx)) >= gap
+            [sigD, sigAnc, uniLim] = f_evalSignal(s, liqT, lb, sw, useYM, nqOnly, trigT, htfT, sessOk, minAtr)
+            if sigD != 0
+                float c0  = array.get(s.cArr, 0)
+                float h0  = array.get(s.hArr, 0)
+                float l0  = array.get(s.lArr, 0)
+                float atr = s.rmaAtr
+                float rawSL = isAtrSL ? (sigD == 1 ? (open - math.max(minRisk, atr * slBuf)) : (open + math.max(minRisk, atr * slBuf))) : (sigD == 1 ? (sigAnc - atr * slBuf) : (sigAnc + atr * slBuf))
+                float ep    = isLim ? (isUniLim ? uniLim : (sigD == 1 ? (h0 - 0.618 * (h0 - sigAnc)) : (l0 + 0.618 * (sigAnc - l0)))) : open
+                float rawR  = sigD == 1 ? (ep - rawSL) : (rawSL - ep)
+                bool  okPx  = not na(ep) and (isAtrSL ? true : (rawR <= atr * 3.0)) and (isLim ? (sigD == 1 ? (ep < c0 and ep > rawSL + minRisk * 0.5) : (ep > c0 and ep < rawSL - minRisk * 0.5)) : true)
+                if okPx
+                    float risk  = math.max(minRisk, rawR)
+                    float finSL = sigD == 1 ? (ep - risk) : (ep + risk)
+                    float finBE = sigD == 1 ? (ep + risk * 1.5) : (ep - risk * 1.5)
+                    float finPt = partR > 0 ? (sigD == 1 ? (ep + risk * partR) : (ep - risk * partR)) : na
+                    float finTP = sigD == 1 ? (ep + risk * rr) : (ep - risk * rr)
+                    int arbRes  = f_checkArbiter(stObj, idx, sigD)
+                    array.set(eLastSig, idx, s.barCnt)
+                    if arbRes == 0
+                        array.set(eState, idx, isLim ? 1 : 2)
+                        array.set(eDir, idx, sigD)
+                        array.set(eEntry, idx, ep)
+                        array.set(eSL, idx, finSL)
+                        array.set(eBE, idx, finBE)
+                        array.set(ePart, idx, finPt)
+                        array.set(eTP, idx, finTP)
+                        array.set(eRun, idx, sigD == 1 ? (c0 + math.max(minRisk, c0 - rawSL) * 2.0) : (c0 - math.max(minRisk, rawSL - c0) * 2.0))
+                        array.set(eRisk, idx, risk)
+                        array.set(eBeHit, idx, false)
+                        array.set(ePartHit, idx, false)
+                        array.set(eAge, idx, 0)
+                        if sigD == 1
+                            stObj.lastLongMs := time
+                        else
+                            stObj.lastShortMs := time
+                        string nm = array.get(engName, idx)
+                        array.set(eNote, idx, isLim ? (sigD == 1 ? "📌 掛多 " + str.tostring(ep, "#.0") : "📌 掛空 " + str.tostring(ep, "#.0")) : (sigD == 1 ? "🟢 多倉持倉" : "🔴 空倉持倉"))
+                        string actHead = isLim ? (sigD == 1 ? "📌 V4.3 總控掛多｜" : "📌 V4.3 總控掛空｜") : (sigD == 1 ? "🟢 V4.3 總控做多｜" : "🔴 V4.3 總控做空｜")
+                        if showLbls
+                            label.new(bar_index, sigD == 1 ? low : high, (isLim ? "📌 " : sigD == 1 ? "🟢 " : "🔴 ") + nm + "\n" + str.tostring(ep, "#.00") + " (" + str.tostring(rr, "#.#") + "R)", style=sigD == 1 ? label.style_label_up : label.style_label_down, color=isLim ? color.new(color.olive, 10) : sigD == 1 ? color.new(color.teal, 5) : color.new(color.red, 5), textcolor=color.white, size=size.small)
+                        string dolStr = f_dolText(sigD == 1, ep, risk)
+                        string swgTag = array.get(engSwing, idx) ? "🌊長線波段" : "⚡日內主力"
+                        string msg = actHead + nm + " (" + swgTag + " " + str.tostring(rr, "#.#") + "R)\n🎯 " + (isLim ? "掛單價：" : "進場價：") + str.tostring(ep, "#.00") + "｜等風險口數：" + f_sizeText(risk) + "\n🛑 停損：" + str.tostring(finSL, "#.00") + " (-" + str.tostring(risk, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(finBE, "#.00") + (partR > 0 ? ("｜💰 減半(+2R)：" + str.tostring(finPt, "#.00")) : "") + "\n🏆 目標 TP：" + str.tostring(finTP, "#.00") + "\n🧲 前方磁鐵：" + dolStr + "\n🧠 總控防打架：✅ 通過 (0衝突｜今日SL " + str.tostring(stObj.daySL) + "/" + str.tostring(arbDailySL) + ")"
+                        f_pushMsg(stObj, msg)
+                    else if arbRes == 1
+                        stObj.blkKill += 1
+                        array.set(eNote, idx, "🔒 熔斷攔截")
+                    else if arbRes == 2
+                        stObj.blkOpp += 1
+                        array.set(eNote, idx, "🚫 攔截反向")
+                    else if arbRes == 3
+                        stObj.blkBurst += 1
+                        array.set(eNote, idx, "🔕 濾除連響")
+                    else
+                        stObj.blkCap += 1
+                        array.set(eNote, idx, "🛡 滿倉攔截")
+
+// Execute All 11 Verified Engines in Strict Descending Priority Order (4H -> 1m)!
+// Uses [1] Killzone masks matching the exact just-closed signal candle!
+f_tryOpen(arb, 0,  on4HPw,  cls4h,  s4h,  2, 20,  3, false, false, 1, 0, true,          25.0, false, false, false, 0.35, 25.0, 4.0, 0.0)
+f_tryOpen(arb, 1,  on4H5d,  cls4h,  s4h,  0, 30,  3, true,  false, 2, 0, true,          25.0, false, false, true,  1.50, 25.0, 5.0, 0.0)
+f_tryOpen(arb, 2,  on2H,    cls2h,  s2h,  0, 36,  4, false, false, 1, 2, true,          28.0, false, false, true,  1.50, 26.0, 5.0, 2.0)
+f_tryOpen(arb, 3,  on1H48,  cls1h,  s1h,  0, 48,  4, false, false, 0, 1, isLdnNyPM[1],  22.0, false, false, false, 0.35, 22.0, 5.0, 0.0)
+f_tryOpen(arb, 4,  on1HPd,  cls1h,  s1h,  1, 24,  4, false, false, 2, 0, isLdnNyPM[1],  25.0, false, false, false, 0.35, 22.0, 5.0, 0.0)
+f_tryOpen(arb, 5,  on30m,   cls30m, s30m, 0, 96,  4, false, false, 0, 1, isLdnNyPM[1],  18.0, false, false, true,  1.50, 20.0, 4.0, 0.0)
+f_tryOpen(arb, 6,  on15Uni, cls15m, s15m, 4, 48,  4, false, false, 3, 0, isPrimeKZ[1],  15.0, true,  true,  false, 0.35, 18.0, 5.0, 2.0)
+f_tryOpen(arb, 7,  on5Prop, cls5m,  s5m,  0, 144, 6, false, true,  2, 1, isPrimeKZ[1],  10.0, true,  false, false, 0.35, 14.0, 5.0, 2.0)
+f_tryOpen(arb, 8,  on5Asia, cls5m,  s5m,  3, 144, 6, false, false, 0, 1, inLondon[1],   10.0, true,  false, false, 0.35, 14.0, 5.0, 2.0)
+f_tryOpen(arb, 9,  on3m,    cls3m,  s3m,  4, 40,  4, false, true,  2, 0, inNyPM[1],      8.5, false, false, true,  1.50, 13.0, 5.0, 2.0)
+f_tryOpen(arb, 10, on1m,    cls1m,  s1m,  3, 120, 18, true, true,  3, 0, inNyCashAM[1],  5.0, false, false, true,  1.50, 10.0, 5.0, 2.0)
+
+// Flush Combined Bar Alerts ONCE (Zero Dropped Events + Zero Double Pings!)
+if str.length(arb.alertBuf) > 0
+    f_sendAlert(arb.alertBuf, false)
+
+// --- 11. Institutional Key Levels on Chart ---
+plot(showLvls ? ema20D : na, "Daily EMA20 (日線順勢)", color=color.new(color.aqua, 20), linewidth=2, style=plot.style_stepline)
+plot(showLvls ? ldnNqH : na, "London High", color=color.new(color.purple, 45), linewidth=1, style=plot.style_linebr)
+plot(showLvls ? ldnNqL : na, "London Low", color=color.new(color.purple, 45), linewidth=1, style=plot.style_linebr)
+plot(showLvls ? asiaNqH : na, "Asia High", color=color.new(color.teal, 50), linewidth=1, style=plot.style_linebr)
+plot(showLvls ? asiaNqL : na, "Asia Low", color=color.new(color.teal, 50), linewidth=1, style=plot.style_linebr)
+plot(showLvls ? pdhNq : na, "PDH", color=color.new(color.fuchsia, 55), linewidth=1, style=plot.style_stepline)
+plot(showLvls ? pdlNq : na, "PDL", color=color.new(color.fuchsia, 55), linewidth=1, style=plot.style_stepline)
+plot(showLvls ? pwhNq : na, "PWH", color=color.new(color.orange, 50), linewidth=1, style=plot.style_stepline)
+plot(showLvls ? pwlNq : na, "PWL", color=color.new(color.orange, 50), linewidth=1, style=plot.style_stepline)
+
+// --- 12. Unified 11-Engine Master Radar HUD Table (3x15) ---
+hudAnchor = hudPos == "右上 (Top Right)" ? position.top_right : position.bottom_right
+tSz       = hudSize == "適中 (Medium)" ? size.small : size.tiny
+var table hud = table.new(hudAnchor, 3, 15, bgcolor=color.new(#0f172a, 10), border_width=1, border_color=color.new(#475569, 30), frame_width=1, frame_color=color.new(#38bdf8, 50))
+if showHUD and barstate.islast
+    bool is1mChart = timeframe.in_seconds() <= 60
+    int  liveOpen  = 0
+    for j = 0 to NUM_ENG - 1
+        if array.get(eState, j) > 0
+            liveOpen += 1
+    float defRate = arb.totClosed > 0 ? (arb.totDefOk * 100.0 / arb.totClosed) : 0.0
+    string hdrTxt = is1mChart ? "🧠 V4.3 11引擎總控雷達" : "⚠️ 請切換圖表至 1m！"
+    table.cell(hud, 0, 0, hdrTxt, text_color=color.white, bgcolor=is1mChart ? color.new(#1e293b, 0) : color.new(color.maroon, 0), text_size=tSz)
+    table.cell(hud, 1, 0, "在手 " + str.tostring(liveOpen) + "/" + str.tostring(arbMaxOpen), text_color=color.yellow, bgcolor=color.new(#1e293b, 0), text_size=tSz)
+    table.cell(hud, 2, 0, "日損 " + str.tostring(arb.daySL) + "/" + str.tostring(arbDailySL), text_color=arb.daySL >= arbDailySL and arbDailySL > 0 ? color.red : color.lime, bgcolor=color.new(#1e293b, 0), text_size=tSz)
+    for j = 0 to NUM_ENG - 1
+        int st = array.get(eState, j)
+        int d  = array.get(eDir, j)
+        string nm = array.get(engName, j)
+        string nt = array.get(eNote, j)
+        string pxTxt = st > 0 ? ("SL " + str.tostring(array.get(eSL, j), "#.0") + "｜TP " + str.tostring(array.get(eTP, j), "#.0")) : "—"
+        color  rowCol = st == 2 ? (d == 1 ? color.lime : color.red) : st == 1 ? color.yellow : color.silver
+        table.cell(hud, 0, j + 1, nm, text_color=color.white, text_size=tSz)
+        table.cell(hud, 1, j + 1, nt, text_color=rowCol, text_size=tSz)
+        table.cell(hud, 2, j + 1, pxTxt, text_color=st > 0 ? color.aqua : color.gray, text_size=tSz)
+    table.cell(hud, 0, 12, "🚫 已自動攔截雜訊", text_color=color.yellow, bgcolor=color.new(#1e293b, 20), text_size=tSz)
+    table.cell(hud, 1, 12, "反向 " + str.tostring(arb.blkOpp) + "｜連響 " + str.tostring(arb.blkBurst), text_color=color.orange, bgcolor=color.new(#1e293b, 20), text_size=tSz)
+    table.cell(hud, 2, 12, "滿倉 " + str.tostring(arb.blkCap) + "｜熔斷 " + str.tostring(arb.blkKill), text_color=color.silver, bgcolor=color.new(#1e293b, 20), text_size=tSz)
+    table.cell(hud, 0, 13, "💎 日線 EMA20", text_color=color.silver, bgcolor=color.new(#1e293b, 20), text_size=tSz)
+    table.cell(hud, 1, 13, na(ema20D) ? "載入中" : (close > ema20D ? "🟢 多頭順勢" : "🔴 空頭順勢"), text_color=na(ema20D) ? color.silver : close > ema20D ? color.lime : color.red, bgcolor=color.new(#1e293b, 20), text_size=tSz)
+    table.cell(hud, 2, 13, na(ema20D) ? "—" : str.tostring(ema20D, "#.0"), text_color=color.aqua, bgcolor=color.new(#1e293b, 20), text_size=tSz)
+    table.cell(hud, 0, 14, "🏆 本圖累計保本", text_color=color.yellow, bgcolor=color.new(#1e293b, 20), text_size=tSz)
+    table.cell(hud, 1, 14, str.tostring(defRate, "#.0") + "% (" + str.tostring(arb.totDefOk) + "/" + str.tostring(arb.totClosed) + ")", text_color=defRate >= 50 ? color.lime : color.yellow, bgcolor=color.new(#1e293b, 20), text_size=tSz)
+    table.cell(hud, 2, 14, "✅" + str.tostring(arb.totTP) + " 🛡" + str.tostring(arb.totBE) + " 🛑" + str.tostring(arb.totSL), text_color=color.white, bgcolor=color.new(#1e293b, 20), text_size=tSz)

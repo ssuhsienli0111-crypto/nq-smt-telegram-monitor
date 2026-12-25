@@ -708,9 +708,12 @@ def main():
     nq1h, _ = fetch_live_chart("NQ=F", "1h", "730d"); time.sleep(0.15)
     es1h, _ = fetch_live_chart("ES=F", "1h", "730d"); time.sleep(0.15)
     ym1h, _ = fetch_live_chart("YM=F", "1h", "730d")
-    df1h = attach_london_hl(attach_daily_and_weekly_maps(attach_causal_htf_levels(align_data(nq1h.iloc[:-1], es1h.iloc[:-1], ym1h.iloc[:-1])), daily_maps, weekly_maps))
+    df1h_al = align_data(nq1h.iloc[:-1], es1h.iloc[:-1], ym1h.iloc[:-1])
+    df1h = attach_london_hl(attach_daily_and_weekly_maps(attach_causal_htf_levels(df1h_al), daily_maps, weekly_maps))
+    df2h = attach_london_hl(attach_daily_and_weekly_maps(attach_causal_htf_levels(resample_ohlc_bar(df1h_al, "2h")), daily_maps, weekly_maps))
+    df4h = attach_london_hl(attach_daily_and_weekly_maps(attach_causal_htf_levels(resample_ohlc_bar(df1h_al, "4h")), daily_maps, weekly_maps))
 
-    # All 9 Live V4.2 Ultimate Champions (1m~1H Intraday + Swing)!
+    # All 12 Live V4.3 Full-Spectrum Champions (1m through 4H!)
     engines_cfg = [
         ("v42_1m_uni", "1m V4.2 亞盤獨角獸｜09:30-12 ET 三指數 (5R+2R減半)", "1m", df1,
          dict(lookback=120, sw=18, min_atr=5.0, sl_buf=1.50, rr=5.0, be_r=1.5, min_r=10.0, max_hold=90,
@@ -720,10 +723,22 @@ def main():
          dict(lookback=40, sw=4, min_atr=8.5, sl_buf=1.50, rr=5.0, be_r=1.5, min_r=13.0, max_hold=30,
               liq_src="ldnhl", trigger="ifvg", htf_filt="none", session="ny_pm",
               use_ym=False, entry_mode="mkt", sl_mode="atr", partial_r=2.0, stale_bars=0, smt_mode="nq_only")),
+        ("v41_5m_prop", "5m V4.1 12H Prop王｜NQ掃+iFVG+EMA20+OTE61.8%", "5m", df5,
+         dict(lookback=144, sw=6, min_atr=10.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=14.0, max_hold=72,
+              liq_src="rolling", trigger="ifvg", htf_filt="ema20_trend", session="prime_kz",
+              use_ym=False, entry_mode="ote62", max_wait=6, sl_mode="wick", partial_r=2.0, stale_bars=0, smt_mode="nq_only")),
+        ("v41_5m_asia", "5m V4.1 倫敦亞盤｜亞盤+EMA20+OTE61.8%", "5m", df5,
+         dict(lookback=144, sw=6, min_atr=10.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=14.0, max_hold=72,
+              liq_src="asia", trigger="fvg", htf_filt="ema20_trend", session="ldn",
+              use_ym=False, entry_mode="ote62", max_wait=6, sl_mode="wick", partial_r=2.0, stale_bars=0, smt_mode="both")),
         ("v41_15m_uni", "15m V4.1 獨角獸｜倫敦高低+破壞塊FVG (5R+2R減半)", "15m", df15,
          dict(lookback=48, sw=4, min_atr=15.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=18.0, max_hold=44,
               liq_src="ldnhl", trigger="unicorn", htf_filt="none", session="prime_kz",
               use_ym=False, entry_mode="uni_ce", max_wait=8, sl_mode="wick", partial_r=2.0, stale_bars=0, smt_mode="both")),
+        ("v41_15m_ote", "15m V4.1 尾盤｜12H+iFVG+OTE61.8% (2h剪刀)", "15m", df15,
+         dict(lookback=48, sw=3, min_atr=15.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=18.0, max_hold=44,
+              liq_src="rolling", trigger="ifvg", htf_filt="none", session="ny_pm",
+              use_ym=False, entry_mode="ote62", max_wait=6, sl_mode="wick", partial_r=2.0, stale_bars=8, smt_mode="both")),
         ("v41_30m_48h", "30m V4.1 黑馬｜48H+FVG+EMA20+1.5ATR (4R+剪刀)", "30m", df30,
          dict(lookback=96, sw=4, min_atr=18.0, sl_buf=1.50, rr=4.0, be_r=1.5, min_r=20.0, max_hold=44,
               liq_src="rolling", trigger="fvg", htf_filt="ema20_trend", session="ldn_nypm",
@@ -736,18 +751,18 @@ def main():
          dict(lookback=24, sw=4, min_atr=25.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=22.0, max_hold=44,
               liq_src="pdhl", trigger="ifvg", htf_filt="none", session="ldn_nypm",
               use_ym=False, entry_mode="mkt", sl_mode="wick", partial_r=0.0, stale_bars=6, smt_mode="both")),
-        ("v41_15m_ote", "15m V4.1 尾盤｜12H+iFVG+OTE61.8% (2h剪刀)", "15m", df15,
-         dict(lookback=48, sw=3, min_atr=15.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=18.0, max_hold=44,
-              liq_src="rolling", trigger="ifvg", htf_filt="none", session="ny_pm",
-              use_ym=False, entry_mode="ote62", max_wait=6, sl_mode="wick", partial_r=2.0, stale_bars=8, smt_mode="both")),
-        ("v41_5m_prop", "5m V4.1 12H Prop王｜NQ掃+iFVG+EMA20+OTE61.8%", "5m", df5,
-         dict(lookback=144, sw=6, min_atr=10.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=14.0, max_hold=72,
-              liq_src="rolling", trigger="ifvg", htf_filt="ema20_trend", session="prime_kz",
-              use_ym=False, entry_mode="ote62", max_wait=6, sl_mode="wick", partial_r=2.0, stale_bars=0, smt_mode="nq_only")),
-        ("v41_5m_asia", "5m V4.1 倫敦亞盤｜亞盤+EMA20+OTE61.8%", "5m", df5,
-         dict(lookback=144, sw=6, min_atr=10.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=14.0, max_hold=72,
-              liq_src="asia", trigger="fvg", htf_filt="ema20_trend", session="ldn",
-              use_ym=False, entry_mode="ote62", max_wait=6, sl_mode="wick", partial_r=2.0, stale_bars=0, smt_mode="both")),
+        ("v43_2h_3d", "2H V4.3 3日波段｜真3K FVG+60D+1.5ATR (5R+2R減半)", "2h", df2h,
+         dict(lookback=36, sw=4, min_atr=28.0, sl_buf=1.50, rr=5.0, be_r=1.5, min_r=26.0, max_hold=36,
+              liq_src="rolling", trigger="true_fvg", htf_filt="dr60_trend", session="all",
+              use_ym=False, entry_mode="mkt", sl_mode="atr", partial_r=2.0, stale_bars=5, smt_mode="both")),
+        ("v43_4h_pwhl", "4H V4.3 13.8年週線神盾｜PWH/PWL+真3K FVG (4R)", "4h", df4h,
+         dict(lookback=20, sw=3, min_atr=25.0, sl_buf=0.35, rr=4.0, be_r=1.5, min_r=25.0, max_hold=30,
+              liq_src="pwhl", trigger="true_fvg", htf_filt="none", session="all",
+              use_ym=False, entry_mode="mkt", sl_mode="wick", partial_r=0.0, stale_bars=0, smt_mode="both")),
+        ("v43_4h_5d", "4H V4.3 13.8年5日三指數純iFVG｜1.5ATR (5R)", "4h", df4h,
+         dict(lookback=30, sw=3, min_atr=25.0, sl_buf=1.50, rr=5.0, be_r=1.5, min_r=25.0, max_hold=30,
+              liq_src="rolling", trigger="ifvg", htf_filt="none", session="all",
+              use_ym=True, entry_mode="mkt", sl_mode="atr", partial_r=0.0, stale_bars=0, smt_mode="both")),
     ]
 
     valid_ids = {cfg[0] for cfg in engines_cfg}
@@ -812,10 +827,10 @@ def main():
     now_utc = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
 
     payload = {
-        "version": "V4.2",
+        "version": "V4.3",
         "updated_tpe": now_tpe,
         "updated_utc": now_utc,
-        "success_rule": "V4.2 全週期終極版（含 1m 亞盤獨角獸 / 3m 倫敦iFVG / 15m 獨角獸 / 30m 黑馬 / 1H 旗艦 / 動能剪刀）｜達 +1.5R 保本即成功防守",
+        "success_rule": "V4.3 全週期總控防打架版（含 1m/3m/5m/15m獨角獸/30m/1H/2H/4H 共 12 引擎）｜達 +1.5R 保本即成功防守",
         "overall": overall,
         "engines": engine_summaries,
         "trades": merged_trades,

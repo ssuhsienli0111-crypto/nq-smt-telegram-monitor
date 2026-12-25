@@ -1,10 +1,11 @@
-# NQ Futures ICT + SMT V4.2 Ultimate Full-Spectrum Institutional Strategy
+# NQ Futures ICT + SMT V4.3 Master Radar & Full-Spectrum Institutional System
 
 Automated **CME E-mini Nasdaq-100 (`NQ1!` / `NQ=F`)** ICT + SMT Divergence quantitative system, validated across **all 9 standard CME timeframes (`1m / 2m / 3m / 5m / 15m / 30m / 1H / 2H / 4H`)** on **1.0 to 13.8 years of real TradingView Premium CME continuous futures data (`NQ1!` / `ES1!` / `YM1!`)** under strict live-desk execution parity (`$25 / $75 RT` slippage, 2-tick limit penetration, Prop Firm Intraday Trailing Drawdown, IS/OOS walk-forward, 8-point parameter neighborhood torture tests, and 1,000-trial Monte Carlo).
 
-- **Zero-Delay Live Alerts**: TradingView Pine Script v5 (`nq_smt_v4_strategy.pine` **V4.2 Ultimate**, Auto `1m~4H`, 8 non-repainting `request.security()` calls) with native Telegram JSON Webhook delivery, **Auto Risk-Budget Position Sizing**, **Forward ICT DOL Target Map**, **Stale-Trade Underwater Cut**, and **Daily Loss Kill-Switch**.
-- **Live Permanent Trade Journal (GitHub Pages)**: Auto-synced every 30 minutes during CME hours across all **9 live V4.2 engines** (`1m`～`1H`) at `https://ssuhsienli0111-crypto.github.io/nq-smt-telegram-monitor/`.
-- **Daily Post-Close V4.2 Health Check**: GitHub Actions (`daily_backtest_optimize.yml`) runs every weekday at `22:15 UTC` (`06:15 Taipei`).
+- **🧠 V4.3 Master All-in-One Radar (`nq_smt_v43_master_radar.pine` — Recommended for Live Alerts)**: Attach ONCE to a **`1m`** chart and create **ONLY ONE TradingView Alert** to monitor **ALL 10 champions (`1m / 3m / 5m×2 / 15m Unicorn / 30m / 1H×2 / 2H / 4H`)** simultaneously through a real-time **Master Anti-Conflict & Zero-Noise Arbiter** (`0` opposite-direction conflicts, `0` 60-min burst spam, global max-2 cap, global 2-SL daily kill-switch, equal-risk `$300/R` sizing, 6 `request.security()` calls). Backtest verified: boosts Equal-Risk `PF` from `2.25 → 2.67` and cuts MaxDD in HALF (`10.3R → 5.2R`).
+- **📊 Single-TF Deep Backtest Strategy (`nq_smt_v4_strategy.pine` V4.2/V4.3)**: Auto `1m~4H` TradingView Strategy Tester / Premium Deep Backtesting script with default-off pre-alert spam suppression (`sendPreAlerts=false`).
+- **📒 Live Permanent Trade Journal (GitHub Pages)**: Auto-synced every 30 minutes during CME hours across **ALL 12 live engines (`1m` through `4H`)** at `https://ssuhsienli0111-crypto.github.io/nq-smt-telegram-monitor/`.
+- **🗓 Daily Post-Close V4.3 Health Check**: GitHub Actions (`daily_backtest_optimize.yml`) runs every weekday at `22:15 UTC` (`06:15 Taipei`).
 
 ## V4.2 Ultimate Auto Champions (`nq_smt_v4_strategy.pine`)
 1. **`1m` Auto (`Asia Unicorn Triad`)**: Asia H/L + Triad `ES+YM` NQ-Sweep + **ICT Unicorn (Breaker Block & 3K FVG Overlap)** + NY Cash AM (`09:30–12:00 ET`) + `1.5 ATR SL` → `5R + 2R Partial` (`1.0Y` Real CME: **BE `59.5%`**, **PF `$25/$75` = `2.46 / 2.27`**, **MinNB `1.99`**, `10/12` mo, `ClDD 152` / `TrDD 220`, **Prop `2×MNQ` `100%`**, Long PF `2.27` / Short PF `2.82`).

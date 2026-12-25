@@ -46,8 +46,9 @@ maxDailySL    = input.int(2, "單日純止損熔斷上限 (0=關閉｜達標自�
 
 // --- 3. Zero-Delay Telegram Webhook Integration ---
 grpTG = "⚡ Telegram 零延遲直連設定 (0.2秒同步報價)"
-tgWebhook = input.bool(false, "啟用 Telegram Webhook 直連格式 (JSON)", group=grpTG)
-tgChatId  = input.string("", "Telegram 群組或個人 Chat ID", group=grpTG)
+tgWebhook     = input.bool(false, "啟用 Telegram Webhook 直連格式 (JSON)", group=grpTG)
+tgChatId      = input.string("", "Telegram 群組或個人 Chat ID", group=grpTG)
+sendPreAlerts = input.bool(false, "發送盤中黃箭頭預警與失效通知（預設關閉＝極致零雜訊，只發確認進出場）", group=grpTG)
 
 // --- 4. SMT Correlated Symbols ---
 grpSym = "🔗 三指數 SMT 聯動標的"
@@ -877,18 +878,21 @@ bool invShort    = false
 if newPreLong
     pendingDir := 1
     pendingBar := bar_index
-    f_sendAlert("🟡 NQ V4.2 0秒即時預警｜準備做多 (" + activeTag + ")\n時段：" + kzText + "｜" + kzGrade + "\n📈 現價：" + str.tostring(close, "#.00") + "｜流動性(" + effLiqSrc + ") " + str.tostring(nqRefL, "#.00") + " 出現 SMT 背離，等收盤確認！", false)
+    if sendPreAlerts
+        f_sendAlert("🟡 NQ V4.2 0秒即時預警｜準備做多 (" + activeTag + ")\n時段：" + kzText + "｜" + kzGrade + "\n📈 現價：" + str.tostring(close, "#.00") + "｜流動性(" + effLiqSrc + ") " + str.tostring(nqRefL, "#.00") + " 出現 SMT 背離，等收盤確認！", false)
 else if newPreShort
     pendingDir := -1
     pendingBar := bar_index
-    f_sendAlert("🟡 NQ V4.2 0秒即時預警｜準備做空 (" + activeTag + ")\n時段：" + kzText + "｜" + kzGrade + "\n📈 現價：" + str.tostring(close, "#.00") + "｜流動性(" + effLiqSrc + ") " + str.tostring(nqRefH, "#.00") + " 出現 SMT 背離，等收盤確認！", false)
+    if sendPreAlerts
+        f_sendAlert("🟡 NQ V4.2 0秒即時預警｜準備做空 (" + activeTag + ")\n時段：" + kzText + "｜" + kzGrade + "\n📈 現價：" + str.tostring(close, "#.00") + "｜流動性(" + effLiqSrc + ") " + str.tostring(nqRefH, "#.00") + " 出現 SMT 背離，等收盤確認！", false)
 else if pendingDir == 1 and strategy.position_size == 0 and limDir == 0
     bool broken  = nqSweptL and (esSweptL or (effUseYM and ymSweptL))
     bool expired = not na(pendingBar) and (bar_index - pendingBar) >= 3 and not bullSMT
     if broken or expired
         invLong := true
         string why = broken ? "NQ 與關聯指數同步破低，SMT 背離破功（不接刀）" : "未出現 ICT 反轉確認，預警取消"
-        f_sendAlert("⚪ NQ V4.2 做多預警失效（不進場）\n原因：" + why + "\n現價：" + str.tostring(close, "#.00"), false)
+        if sendPreAlerts
+            f_sendAlert("⚪ NQ V4.2 做多預警失效（不進場）\n原因：" + why + "\n現價：" + str.tostring(close, "#.00"), false)
         pendingDir := 0
 else if pendingDir == -1 and strategy.position_size == 0 and limDir == 0
     bool broken  = nqSweptH and (esSweptH or (effUseYM and ymSweptH))
@@ -896,7 +900,8 @@ else if pendingDir == -1 and strategy.position_size == 0 and limDir == 0
     if broken or expired
         invShort := true
         string why = broken ? "NQ 與關聯指數同步破高，SMT 背離破功（不逆空）" : "未出現 ICT 反轉確認，預警取消"
-        f_sendAlert("⚪ NQ V4.2 做空預警失效（不進場）\n原因：" + why + "\n現價：" + str.tostring(close, "#.00"), false)
+        if sendPreAlerts
+            f_sendAlert("⚪ NQ V4.2 做空預警失效（不進場）\n原因：" + why + "\n現價：" + str.tostring(close, "#.00"), false)
         pendingDir := 0
 
 // --- 15. On-Chart Shapes, ICT Key Levels & Active Lines ---
