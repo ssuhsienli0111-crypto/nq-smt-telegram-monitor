@@ -141,11 +141,13 @@ def main():
         )
 
     msg = (
-        f"<b>📊 每日 NQ ICT+SMT V4.1 終極體檢＆保本戰績</b>\n"
+        f"<b>📊 每日 NQ ICT+SMT V4.2 全週期體檢＆保本戰績</b>\n"
         f"⏰ {now_tpe}｜NQ 收盤 <code>{last_px:.2f}</code>\n"
-        f"🏆 V4.1 全策略保本達標：<b>{j_all['defense_rate']}%</b> "
+        f"🏆 V4.2 全策略保本達標：<b>{j_all['defense_rate']}%</b> "
         f"({j_all['defense_ok']}/{j_all['total']}單｜✅{j_all['tp_cnt']} 🛡BE{j_all['be_cnt']} 🛑{j_all['sl_cnt']}｜PF <b>{j_all['pf']}</b>)\n"
         f"━━━━━━━━━━━━━━\n"
+        + _row("v42_1m_uni",  "⚡ 1m 亞盤獨角獸｜09:30-12 ET 三指數 (5R+2R減半)") + "\n"
+        + _row("v42_3m_ifvg", "⚡ 3m 倫敦iFVG｜尾盤 13:30-16 ET (5R+2R減半)") + "\n"
         + _row("v41_15m_uni", "1️⃣ 15m 獨角獸｜倫敦高低+破壞塊FVG (5R+2R減半)") + "\n"
         + _row("v41_30m_48h", "2️⃣ 30m 黑馬｜48H+FVG+EMA20+1.5ATR (4R+剪刀)") + "\n"
         + _row("v41_1h_48h",  "3️⃣ 1H 旗艦｜48H+FVG+EMA20 (5R+6h剪刀)") + "\n"
@@ -154,14 +156,14 @@ def main():
         + _row("v41_5m_prop", "6️⃣ 5m 12H Prop｜NQ掃+iFVG+EMA20+OTE61.8%") + "\n"
         + _row("v41_5m_asia", "7️⃣ 5m 倫敦亞盤｜亞盤+EMA20+OTE61.8%") + "\n"
         + f"━━━━━━━━━━━━━━\n"
-        f"🗺 <b>明日 NQ V4.1 關鍵 ICT 流動性＆趨勢防線</b>\n"
-        f"• 日線 EMA20 (V4.1主濾網)：<code>{ema20_val:.2f}</code> → <b>{ema_bias}</b>\n"
+        f"🗺 <b>明日 NQ V4.2 關鍵 ICT 流動性＆趨勢防線</b>\n"
+        f"• 日線 EMA20 (主順勢濾網)：<code>{ema20_val:.2f}</code> → <b>{ema_bias}</b>\n"
         f"• 20日 / 60日結構中軸：<code>{dr20_val:.1f}</code> / <code>{dr60_val:.1f}</code>\n"
         f"• 前週高/低 (PWL~PWH)：<code>{pwl_val:.2f} ~ {pwh_val:.2f}</code>\n"
         f"• 前日高/低 (PDL~PDH)：<code>{slv['pdl']} ~ {slv['pdh']}</code>\n"
         f"• 亞盤高/低 (Asia) ：<code>{slv['asia_low']} ~ {slv['asia_high']}</code>\n"
         f"• 午夜開盤 (00:00 ET)：<code>{slv['midnight_open']}</code>\n"
-        f"📒 <a href=\"https://ssuhsienli0111-crypto.github.io/nq-smt-telegram-monitor/\">點此開啟 V4.1 線上逐筆開單紀錄總表</a>"
+        f"📒 <a href=\"https://ssuhsienli0111-crypto.github.io/nq-smt-telegram-monitor/\">點此開啟 V4.2 全週期逐筆開單紀錄總表</a>"
     )
     print(msg.replace("<b>", "").replace("</b>", "").replace("<code>", "").replace("</code>", ""))
     if "--notify" in sys.argv:

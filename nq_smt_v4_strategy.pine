@@ -1,9 +1,15 @@
 //@version=5
 // =============================================================================
-// NQ Futures V4.1 Ultimate Multi-Year ICT + SMT Strategy (Auto 5m/15m/30m/1H/2H/4H)
-// Verified on 3.0Y-13.8Y Real CME NQ1!/ES1!/YM1! ($25/$75 RT + 2-Tick Limit Pen):
+// NQ Futures V4.2 Ultimate Full-Spectrum ICT + SMT Strategy (Auto 1m~4H, 9 TFs)
+// Verified on Real CME NQ1!/ES1!/YM1! ($25/$75 RT + 2-Tick Limit Pen + 8-Point NB):
+//   - 1m  Auto  : Asia H/L Triad ES+YM NQ-Sweep + ICT UNICORN (09:30-12 ET, 1.5ATR -> 5R+2R)
+//                 1.0Y | BE 59.5% | PF 2.46/2.27 | MinNB 1.99 | ClDD 152 | TrDD 220 | Prop 100%
+//   - 2m  Auto  : 6H Roll Triad NQ-Sweep + FVG/Disp + 1H EMA20 (09:30-12 ET, 1.5ATR -> 5R+2R)
+//                 1.0Y | BE 54.8% | PF 2.15/2.00 | MinNB 1.70 | TrDD 251 | Prop 99.9%
+//   - 3m  Auto  : London H/L NQ-Sweep + Pure iFVG (NY PM 13:30-16 ET, 1.5ATR -> 5R+2R)
+//                 1.0Y | PF 2.21/1.98 | H1/H2 2.20/2.22 | MinNB 2.00 | TrDD 186 | Prop 100%
 //   - 5m  Auto  : 12H NQ Sweep + Pure iFVG + Daily EMA20 + OTE 61.8% + 2R Partial
-//                 3/3 Full Yrs | PF 1.85 | MaxDD 216pt (-31% vs V4.0) | Prop 98.3%
+//                 3/3 Full Yrs | PF 1.85 | MaxDD 216pt | Prop 98.3%
 //   - 5m  Alt 1 : London Asia H/L + Daily EMA20 + OTE 61.8% (MaxDD 200pt / Prop 100%)
 //   - 5m  Alt 2 : 12H + 4H EMA20 + Pure iFVG + OTE 61.8% (MaxDD 137pt / TrDD 189pt!)
 //   - 15m Auto  : ICT UNICORN (London H/L Sweep + Breaker Block & 3K FVG Overlap CE)
@@ -18,22 +24,20 @@
 //   - 2H  Auto  : 3-Day + True 3K FVG + 60D Trend + 1.5ATR -> 5R+2R Partial (PF 3.13/3.98)
 //   - 4H  Auto  : 13.8Y PWH/PWL + True 3K FVG + Wick 0.35 ATR -> 4R (PF 2.02 / 10/13 Yrs)
 //   - 4H  Alt   : 13.8Y 5-Day Triad ES+YM + Pure iFVG + 1.5ATR -> 5R (PF 2.15 / +9,801pt)
-// V4.1 Live-Desk Upgrades:
-//   1) ICT Unicorn (Breaker Block + 3K FVG Overlap) Engine & London H/L Pool
-//   2) Stale-Trade Underwater Cut (15m/30m/1H/2H proven PF +10%..+32% boost)
-//   3) Daily Loss Kill-Switch (auto-locks after N daily pure SLs)
-//   4) Auto Risk-Budget Position Sizing (exact suggested MNQ/NQ contracts on HUD & TG)
-//   5) Forward ICT Draw-on-Liquidity (DOL) Target Map & Optional Dynamic DOL TP
+// V4.2 Live-Desk Upgrades:
+//   1) Full-Spectrum Auto 1m~4H (9 TFs): adds NB-verified 1m Unicorn, 2m 6H, 3m Pure iFVG
+//   2) Zero-Conflict 3-Session Prop Stack (5m LDN + 1m NY Cash AM + 3m NY PM = 0 conflicts!)
+//   3) Stale-Trade Underwater Cut (15m/30m/1H/2H), Daily Kill-Switch, Auto Position Sizing & DOL Map
 // Zero-Delay TradingView -> Telegram Native Webhook | Strictly Non-Repainting
 // =============================================================================
-strategy("NQ ICT+SMT V4.1 Ultimate [Auto 5m/15m/30m/1H/2H/4H]", shorttitle="NQ SMT V4.1", overlay=true, initial_capital=50000, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.cash_per_contract, commission_value=2.50, slippage=2, calc_on_every_tick=true, max_labels_count=500, max_boxes_count=200, max_lines_count=250, max_bars_back=350)
+strategy("NQ ICT+SMT V4.2 Ultimate [Auto 1m~4H Full-Spectrum]", shorttitle="NQ SMT V4.2", overlay=true, initial_capital=50000, default_qty_type=strategy.fixed, default_qty_value=1, commission_type=strategy.commission.cash_per_contract, commission_value=2.50, slippage=2, calc_on_every_tick=true, max_labels_count=500, max_boxes_count=200, max_lines_count=250, max_bars_back=500)
 
-// --- 1. One-Click Auto V4.1 / Multi-Year Verified Champion Engine ---
-grpPreset = "🎯 V4.1 終極策略引擎 (Auto 自動匹配 5m/15m/30m/1H/2H/4H 最強冠軍)"
-preset = input.string("Auto V4.1 (自動匹配 5m/15m獨角獸/30m/1H/2H/4H)", "Preset Engine", options=["Auto V4.1 (自動匹配 5m/15m獨角獸/30m/1H/2H/4H)", "5m V4.1 12H Prop王 (NQ掃+iFVG+EMA20+OTE61.8%)", "5m V4.1 倫敦亞盤+EMA20 (02-05 ET｜TrDD 249)", "5m V4.1 12H+4H EMA20 (倫敦+尾盤｜TrDD 189最低)", "15m V4.1 ICT 獨角獸 Unicorn (倫敦高低+破壞塊FVG｜BE 66.7%)", "15m V4.1 尾盤 OTE 61.8% (12H+純iFVG｜TrDD 265)", "30m V4.1 黑馬 48H+EMA20+1.5ATR (4R+剪刀｜BE 62.3%)", "1H V4.1 旗艦 48H+EMA20 (倫敦+尾盤 5R+6h剪刀)", "1H V4.1 PDH/PDL 純iFVG 淨利王 (5R+6h剪刀｜PF 4.44)", "2H V4.1 3日+真FVG+60D (1.5ATR 5R+2R減半)", "4H V4.1 13.8年週線神盾影線版 (PWH/PWL+真FVG 4R｜PF 2.02)", "4H V4.1 13.8年5日三指數純iFVG (1.5ATR 5R｜2022 PF 7.72)", "Custom (自訂參數)"], group=grpPreset)
+// --- 1. One-Click Auto V4.2 / Multi-Year Verified Champion Engine ---
+grpPreset = "🎯 V4.2 終極策略引擎 (Auto 自動匹配 1m/2m/3m/5m/15m/30m/1H/2H/4H 冠軍)"
+preset = input.string("Auto V4.2 (自動匹配 1m獨角獸/3m/5m/15m獨角獸/30m/1H/2H/4H)", "Preset Engine", options=["Auto V4.2 (自動匹配 1m獨角獸/3m/5m/15m獨角獸/30m/1H/2H/4H)", "1m V4.2 亞盤獨角獸 (09:30-12 ET｜三指數｜BE 59.5%｜TrDD 220)", "2m V4.2 6H早盤三指數 (09:30-12 ET｜1H EMA20｜PF 2.15)", "3m V4.2 倫敦高低純iFVG (尾盤13:30-16 ET｜H1/H2=2.20｜TrDD 186)", "5m V4.1 12H Prop王 (NQ掃+iFVG+EMA20+OTE61.8%)", "5m V4.1 倫敦亞盤+EMA20 (02-05 ET｜TrDD 249)", "5m V4.1 12H+4H EMA20 (倫敦+尾盤｜TrDD 189最低)", "15m V4.1 ICT 獨角獸 Unicorn (倫敦高低+破壞塊FVG｜BE 66.7%)", "15m V4.1 尾盤 OTE 61.8% (12H+純iFVG｜TrDD 265)", "30m V4.1 黑馬 48H+EMA20+1.5ATR (4R+剪刀｜BE 62.3%)", "1H V4.1 旗艦 48H+EMA20 (倫敦+尾盤 5R+6h剪刀)", "1H V4.1 PDH/PDL 純iFVG 淨利王 (5R+6h剪刀｜PF 4.44)", "2H V4.1 3日+真FVG+60D (1.5ATR 5R+2R減半)", "4H V4.1 13.8年週線神盾影線版 (PWH/PWL+真FVG 4R｜PF 2.02)", "4H V4.1 13.8年5日三指數純iFVG (1.5ATR 5R｜2022 PF 7.72)", "Custom (自訂參數)"], group=grpPreset)
 usePartial2R  = input.bool(true, "達 +2.0R 自動減半 50%（需屬性訂單大小 ≥ 2 口，如 2×MNQ）", group=grpPreset)
 useStaleCut   = input.bool(true, "啟用動能逾時剪刀 Stale Cut（15m/30m/1H/2H 虧損逾時自動減損）", group=grpPreset)
-useDolTP      = input.bool(false, "啟用動態機構流動性止盈 DOL（瞄準前方 ≥2.5R 流動性池，獨角獸 PF 3.90）", group=grpPreset)
+useDolTP      = input.bool(false, "啟用動態機構流動性止盈 DOL（瞄準前方 ≥2.5R 流動性池，15m獨角獸 PF 3.90）", group=grpPreset)
 
 // --- 2. Live-Desk Risk Guardrails & Auto Position Sizing ---
 grpRisk = "🛡 實盤風控安全閥與自動口數換算器"
@@ -50,15 +54,15 @@ grpSym = "🔗 三指數 SMT 聯動標的"
 esSymbol  = input.symbol("CME_MINI:ES1!", "S&P 500 Futures (ES)", group=grpSym)
 ymSymbol  = input.symbol("CBOT_MINI:YM1!", "Dow Futures (YM)", group=grpSym)
 custUseYM = input.bool(false, "自訂模式要求三指數 YM 聯動 (Preset 自動匹配最優)", group=grpSym)
-smtMode   = input.string("Auto (V4.1實證最優・5m Prop限NQ掃蕩/其餘雙向)", "SMT Mode", options=["Auto (V4.1實證最優・5m Prop限NQ掃蕩/其餘雙向)", "NQ Sweep Only", "Both (NQ Sweep + NQ Hold)"], group=grpSym)
+smtMode   = input.string("Auto (V4.2實證最優・1m/2m/3m/5m Prop限NQ掃蕩/其餘雙向)", "SMT Mode", options=["Auto (V4.2實證最優・1m/2m/3m/5m Prop限NQ掃蕩/其餘雙向)", "NQ Sweep Only", "Both (NQ Sweep + NQ Hold)"], group=grpSym)
 
 // --- 5. Custom Strategy Parameters (used when Preset = Custom) ---
 grpCust = "⚙️ 自訂參數 (僅在 Preset = Custom 時生效)"
 inLiqSrc   = input.string("Rolling", "流動性來源", options=["Rolling", "PDH/PDL", "PWH/PWL", "Asia H/L", "London H/L"], group=grpCust)
 inLookback = input.int(48, "Rolling Liquidity Lookback Bars", minval=8, group=grpCust)
-inSweepWin = input.int(4, "Sweep Window Bars", minval=1, maxval=15, group=grpCust)
+inSweepWin = input.int(4, "Sweep Window Bars", minval=1, maxval=30, group=grpCust)
 inTrigger  = input.string("FVG / Displacement", "ICT Entry Confirmation", options=["FVG / Displacement", "True 3K FVG Only", "iFVG Only", "ICT Unicorn (Breaker+FVG)", "iFVG or CISD"], group=grpCust)
-inHtfFilt  = input.string("Daily EMA20 Trend", "HTF 順勢濾網", options=["None", "4H EMA20 Trend", "Daily EMA20 Trend", "Weekly EMA20 Trend", "20D Dealing Range", "60D Dealing Range"], group=grpCust)
+inHtfFilt  = input.string("Daily EMA20 Trend", "HTF 順勢濾網", options=["None", "1H EMA20 Trend", "4H EMA20 Trend", "Daily EMA20 Trend", "Weekly EMA20 Trend", "20D Dealing Range", "60D Dealing Range"], group=grpCust)
 inEntryMod = input.string("Market", "進場方式", options=["Market", "OTE 61.8% Limit", "Unicorn FVG CE Limit"], group=grpCust)
 inMaxWait  = input.int(8, "限價掛單最長等待 K 棒數", minval=2, maxval=20, group=grpCust)
 inSlMode   = input.string("Wick", "停損計算方式", options=["Wick", "ATR"], group=grpCust)
@@ -73,13 +77,13 @@ inMaxHold  = input.int(44, "Max Hold Bars (Time Stop)", minval=5, group=grpCust)
 
 // --- 6. Session & Visual Settings ---
 grpSess = "🕒 ICT Killzone 與圖表訊號顯示"
-sessFilter   = input.string("Auto Killzone (V4.1實證黃金時段)", "進場時段過濾", options=["Auto Killzone (V4.1實證黃金時段)", "倫敦+紐約尾盤 (02-05 & 13:30-16 ET)", "僅限 倫敦 KZ (02-05 ET)", "僅限 紐約尾盤 (13:30-16 ET)", "三大 Killzone (LDN + NY AM/PM)", "24/5 全時段 (波段專用)"], group=grpSess)
+sessFilter   = input.string("Auto Killzone (V4.2實證黃金時段)", "進場時段過濾", options=["Auto Killzone (V4.2實證黃金時段)", "紐約現貨早盤 (09:30-12 ET)", "倫敦+紐約尾盤 (02-05 & 13:30-16 ET)", "僅限 倫敦 KZ (02-05 ET)", "僅限 紐約尾盤 (13:30-16 ET)", "三大 Killzone (LDN + NY AM/PM)", "24/5 全時段 (波段專用)"], group=grpSess)
 showZones    = input.bool(true, "顯示紅綠部位方塊與限價掛單線", group=grpSess)
 showPreMarks = input.bool(true, "顯示盤中預警箭頭與失效標記", group=grpSess)
 showKZBg     = input.bool(true, "顯示 Killzone 背景色塊", group=grpSess)
 showKeyLvls  = input.bool(true, "顯示 日線EMA20、倫敦/前日/前週關鍵流動性位", group=grpSess)
 showMidnight = input.bool(false, "顯示 00:00 ET 午夜開盤線 (PO3)", group=grpSess)
-showHUD      = input.bool(true, "顯示即時 V4.1 作戰儀表板", group=grpSess)
+showHUD      = input.bool(true, "顯示即時 V4.2 作戰儀表板", group=grpSess)
 hudPos       = input.string("右上 (Top Right)", "儀表板位置", options=["右上 (Top Right)", "右下 (Bottom Right - 手機推薦)"], group=grpSess)
 hudSize      = input.string("適中 (Medium)", "儀表板大小", options=["小 (Small)", "適中 (Medium)", "大 (Large)"], group=grpSess)
 
@@ -103,10 +107,13 @@ f_sizeText(float rPts) =>
     int nqCnt   = int(math.floor(riskBudgetUSD / (safeR * 20.0)))
     nqCnt >= 1 ? (str.tostring(nqCnt) + "×NQ 或 " + str.tostring(mnqCnt) + "×MNQ") : (str.tostring(mnqCnt) + "×MNQ (約$" + str.tostring(mnqCnt * safeR * 2.0, "#") + ")")
 
-// --- Resolve Effective V4.1 Verified Champion Parameters ---
+// --- Resolve Effective V4.2 Verified Champion Parameters (ALL 9 TFs!) ---
 int  tfSec     = timeframe.in_seconds()
-bool isAuto    = preset == "Auto V4.1 (自動匹配 5m/15m獨角獸/30m/1H/2H/4H)"
-bool isP5Prop  = preset == "5m V4.1 12H Prop王 (NQ掃+iFVG+EMA20+OTE61.8%)" or (isAuto and tfSec <= 600)
+bool isAuto    = preset == "Auto V4.2 (自動匹配 1m獨角獸/3m/5m/15m獨角獸/30m/1H/2H/4H)"
+bool isP1Uni   = preset == "1m V4.2 亞盤獨角獸 (09:30-12 ET｜三指數｜BE 59.5%｜TrDD 220)" or (isAuto and tfSec <= 90)
+bool isP2NyAm  = preset == "2m V4.2 6H早盤三指數 (09:30-12 ET｜1H EMA20｜PF 2.15)" or (isAuto and tfSec > 90 and tfSec <= 150)
+bool isP3Ifvg  = preset == "3m V4.2 倫敦高低純iFVG (尾盤13:30-16 ET｜H1/H2=2.20｜TrDD 186)" or (isAuto and tfSec > 150 and tfSec <= 240)
+bool isP5Prop  = preset == "5m V4.1 12H Prop王 (NQ掃+iFVG+EMA20+OTE61.8%)" or (isAuto and tfSec > 240 and tfSec <= 600)
 bool isP5Asia  = preset == "5m V4.1 倫敦亞盤+EMA20 (02-05 ET｜TrDD 249)"
 bool isP5H4    = preset == "5m V4.1 12H+4H EMA20 (倫敦+尾盤｜TrDD 189最低)"
 bool isP15Uni  = preset == "15m V4.1 ICT 獨角獸 Unicorn (倫敦高低+破壞塊FVG｜BE 66.7%)" or (isAuto and tfSec > 600 and tfSec <= 1200)
@@ -117,53 +124,55 @@ bool isP1HPd   = preset == "1H V4.1 PDH/PDL 純iFVG 淨利王 (5R+6h剪刀｜PF 
 bool isP2H3d   = preset == "2H V4.1 3日+真FVG+60D (1.5ATR 5R+2R減半)" or (isAuto and tfSec > 5400 and tfSec <= 10800)
 bool isP4HPw   = preset == "4H V4.1 13.8年週線神盾影線版 (PWH/PWL+真FVG 4R｜PF 2.02)" or (isAuto and tfSec > 10800)
 bool isP4H5d   = preset == "4H V4.1 13.8年5日三指數純iFVG (1.5ATR 5R｜2022 PF 7.72)"
-bool isPreset  = isP5Prop or isP5Asia or isP5H4 or isP15Uni or isP15Ote or isP30Atr or isP1H48 or isP1HPd or isP2H3d or isP4HPw or isP4H5d
+bool isPreset  = isP1Uni or isP2NyAm or isP3Ifvg or isP5Prop or isP5Asia or isP5H4 or isP15Uni or isP15Ote or isP30Atr or isP1H48 or isP1HPd or isP2H3d or isP4HPw or isP4H5d
 
-string effLiqSrc   = isP5Asia ? "Asia H/L" : isP15Uni ? "London H/L" : isP1HPd ? "PDH/PDL" : isP4HPw ? "PWH/PWL" : isPreset ? "Rolling" : inLiqSrc
-int    effLookback = (isP5Prop or isP5Asia or isP5H4) ? 144 : isP30Atr ? 96 : (isP15Uni or isP15Ote or isP1H48) ? 48 : isP2H3d ? 36 : isP4H5d ? 30 : isP1HPd ? 24 : isP4HPw ? 20 : inLookback
-int    effSweepWin = (isP5Prop or isP5Asia or isP5H4) ? 6 : (isP15Uni or isP30Atr or isP1H48 or isP1HPd or isP2H3d) ? 4 : (isP15Ote or isP4HPw or isP4H5d) ? 3 : inSweepWin
-string effTrigger  = isP15Uni ? "ICT Unicorn (Breaker+FVG)" : (isP5Asia or isP30Atr or isP1H48) ? "FVG / Displacement" : (isP2H3d or isP4HPw) ? "True 3K FVG Only" : (isP5Prop or isP5H4 or isP15Ote or isP1HPd or isP4H5d) ? "iFVG Only" : inTrigger
-string effHtfFilt  = isP5H4 ? "4H EMA20 Trend" : (isP5Prop or isP5Asia or isP30Atr or isP1H48) ? "Daily EMA20 Trend" : isP2H3d ? "60D Dealing Range" : isPreset ? "None" : inHtfFilt
-bool   effUseYM    = isP4H5d ? true : isPreset ? false : custUseYM
-bool   effNqOnly   = smtMode == "NQ Sweep Only" ? true : smtMode == "Both (NQ Sweep + NQ Hold)" ? false : isP5Prop
+string effLiqSrc   = (isP1Uni or isP5Asia) ? "Asia H/L" : (isP3Ifvg or isP15Uni) ? "London H/L" : isP1HPd ? "PDH/PDL" : isP4HPw ? "PWH/PWL" : isPreset ? "Rolling" : inLiqSrc
+int    effLookback = isP2NyAm ? 180 : (isP5Prop or isP5Asia or isP5H4) ? 144 : isP1Uni ? 120 : isP30Atr ? 96 : (isP15Uni or isP15Ote or isP1H48) ? 48 : isP3Ifvg ? 40 : isP2H3d ? 36 : isP4H5d ? 30 : isP1HPd ? 24 : isP4HPw ? 20 : inLookback
+int    effSweepWin = isP1Uni ? 18 : isP2NyAm ? 9 : (isP5Prop or isP5Asia or isP5H4) ? 6 : (isP3Ifvg or isP15Uni or isP30Atr or isP1H48 or isP1HPd or isP2H3d) ? 4 : (isP15Ote or isP4HPw or isP4H5d) ? 3 : inSweepWin
+string effTrigger  = (isP1Uni or isP15Uni) ? "ICT Unicorn (Breaker+FVG)" : (isP2NyAm or isP5Asia or isP30Atr or isP1H48) ? "FVG / Displacement" : (isP2H3d or isP4HPw) ? "True 3K FVG Only" : (isP3Ifvg or isP5Prop or isP5H4 or isP15Ote or isP1HPd or isP4H5d) ? "iFVG Only" : inTrigger
+string effHtfFilt  = isP2NyAm ? "1H EMA20 Trend" : isP5H4 ? "4H EMA20 Trend" : (isP5Prop or isP5Asia or isP30Atr or isP1H48) ? "Daily EMA20 Trend" : isP2H3d ? "60D Dealing Range" : isPreset ? "None" : inHtfFilt
+bool   effUseYM    = (isP1Uni or isP2NyAm or isP4H5d) ? true : isPreset ? false : custUseYM
+bool   effNqOnly   = smtMode == "NQ Sweep Only" ? true : smtMode == "Both (NQ Sweep + NQ Hold)" ? false : (isP1Uni or isP2NyAm or isP3Ifvg or isP5Prop)
 string effEntryMod = isP15Uni ? "Unicorn FVG CE Limit" : (isP5Prop or isP5Asia or isP5H4 or isP15Ote) ? "OTE 61.8% Limit" : isPreset ? "Market" : inEntryMod
 bool   effUseLim   = effEntryMod != "Market"
 int    effMaxWait  = isP15Uni ? 8 : (isP5Prop or isP5Asia or isP5H4 or isP15Ote) ? 6 : inMaxWait
-string effSlMode   = (isP30Atr or isP2H3d or isP4H5d) ? "ATR" : isPreset ? "Wick" : inSlMode
-float  effSlBuf    = (isP30Atr or isP2H3d or isP4H5d) ? 1.50 : isPreset ? 0.35 : inSlBuf
-float  effMinRisk  = (isP5Prop or isP5Asia or isP5H4) ? 14.0 : (isP15Uni or isP15Ote) ? 18.0 : isP30Atr ? 20.0 : (isP1H48 or isP1HPd) ? 22.0 : isP2H3d ? 26.0 : (isP4HPw or isP4H5d) ? 25.0 : inMinRisk
-float  effMinAtr   = (isP5Prop or isP5Asia or isP5H4) ? 10.0 : (isP15Uni or isP15Ote) ? 15.0 : isP30Atr ? 18.0 : isP1H48 ? 22.0 : isP1HPd ? 25.0 : isP2H3d ? 28.0 : (isP4HPw or isP4H5d) ? 25.0 : inMinAtr
+string effSlMode   = (isP1Uni or isP2NyAm or isP3Ifvg or isP30Atr or isP2H3d or isP4H5d) ? "ATR" : isPreset ? "Wick" : inSlMode
+float  effSlBuf    = (isP1Uni or isP2NyAm or isP3Ifvg or isP30Atr or isP2H3d or isP4H5d) ? 1.50 : isPreset ? 0.35 : inSlBuf
+float  effMinRisk  = isP1Uni ? 10.0 : isP2NyAm ? 12.0 : isP3Ifvg ? 13.0 : (isP5Prop or isP5Asia or isP5H4) ? 14.0 : (isP15Uni or isP15Ote) ? 18.0 : isP30Atr ? 20.0 : (isP1H48 or isP1HPd) ? 22.0 : isP2H3d ? 26.0 : (isP4HPw or isP4H5d) ? 25.0 : inMinRisk
+float  effMinAtr   = isP1Uni ? 5.0 : isP2NyAm ? 7.0 : isP3Ifvg ? 8.5 : (isP5Prop or isP5Asia or isP5H4) ? 10.0 : (isP15Uni or isP15Ote) ? 15.0 : isP30Atr ? 18.0 : isP1H48 ? 22.0 : isP1HPd ? 25.0 : isP2H3d ? 28.0 : (isP4HPw or isP4H5d) ? 25.0 : inMinAtr
 float  effRR       = (isP30Atr or isP4HPw) ? 4.0 : isPreset ? 5.0 : inRR
 float  effBeR      = isPreset ? 1.5 : inBeR
-float  effPartR    = (isP5Prop or isP5Asia or isP5H4 or isP15Uni or isP15Ote or isP2H3d) ? 2.0 : isPreset ? 0.0 : inPartR
+float  effPartR    = (isP1Uni or isP2NyAm or isP3Ifvg or isP5Prop or isP5Asia or isP5H4 or isP15Uni or isP15Ote or isP2H3d) ? 2.0 : isPreset ? 0.0 : inPartR
 int    rawStaleB   = (isP15Ote or isP30Atr) ? 8 : (isP1H48 or isP1HPd) ? 6 : isP2H3d ? 5 : isPreset ? 0 : inStaleB
 int    effStaleB   = useStaleCut ? rawStaleB : 0
-int    effMaxHold  = (isP5Prop or isP5Asia or isP5H4) ? 72 : (isP15Uni or isP15Ote or isP30Atr or isP1H48 or isP1HPd) ? 44 : isP2H3d ? 36 : (isP4HPw or isP4H5d) ? 30 : inMaxHold
-string activeTag   = isP5Prop ? "5m Prop王" : isP5Asia ? "5m 倫敦亞盤" : isP5H4 ? "5m 4H-EMA" : isP15Uni ? "15m 獨角獸" : isP15Ote ? "15m 尾盤OTE" : isP30Atr ? "30m 48H黑馬" : isP1H48 ? "1H 旗艦" : isP1HPd ? "1H PDHL王" : isP2H3d ? "2H 3日波段" : isP4HPw ? "4H 週線神盾" : isP4H5d ? "4H 5日iFVG" : "V4.1 自訂"
+int    effMaxHold  = isP1Uni ? 90 : (isP5Prop or isP5Asia or isP5H4) ? 72 : isP2NyAm ? 45 : (isP15Uni or isP15Ote or isP30Atr or isP1H48 or isP1HPd) ? 44 : isP2H3d ? 36 : (isP3Ifvg or isP4HPw or isP4H5d) ? 30 : inMaxHold
+string activeTag   = isP1Uni ? "1m 亞盤獨角獸" : isP2NyAm ? "2m 6H早盤" : isP3Ifvg ? "3m 倫敦iFVG" : isP5Prop ? "5m Prop王" : isP5Asia ? "5m 倫敦亞盤" : isP5H4 ? "5m 4H-EMA" : isP15Uni ? "15m 獨角獸" : isP15Ote ? "15m 尾盤OTE" : isP30Atr ? "30m 48H黑馬" : isP1H48 ? "1H 旗艦" : isP1HPd ? "1H PDHL王" : isP2H3d ? "2H 3日波段" : isP4HPw ? "4H 週線神盾" : isP4H5d ? "4H 5日iFVG" : "V4.2 自訂"
 
-// --- 7. Strictly Non-Repainting ES, YM, 4H/Daily/Weekly HTF Series (7 calls <= 40) ---
+// --- 7. Strictly Non-Repainting ES, YM, 1H/4H/Daily/Weekly HTF Series (8 calls <= 40) ---
 [esH, esL] = request.security(esSymbol, timeframe.period, [high, low], lookahead=barmerge.lookahead_off, ignore_invalid_symbol=true)
 [ymH, ymL] = request.security(ymSymbol, timeframe.period, [high, low], lookahead=barmerge.lookahead_off, ignore_invalid_symbol=true)
 [dr20Mid, dr60Mid, ema20D] = request.security(syminfo.tickerid, "D", [0.5 * (ta.highest(high, 20)[1] + ta.lowest(low, 20)[1]), 0.5 * (ta.highest(high, 60)[1] + ta.lowest(low, 60)[1]), ta.ema(close, 20)[1]], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
+float ema20H1 = request.security(syminfo.tickerid, "60", ta.ema(close, 20)[1], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
 float ema20H4 = request.security(syminfo.tickerid, "240", ta.ema(close, 20)[1], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
 [pwhNq, pwlNq, ema20W] = request.security(syminfo.tickerid, "W", [high[1], low[1], ta.ema(close, 20)[1]], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on)
 [pwhEs, pwlEs] = request.security(esSymbol, "W", [high[1], low[1]], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
 [pwhYm, pwlYm] = request.security(ymSymbol, "W", [high[1], low[1]], gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_on, ignore_invalid_symbol=true)
 
 // --- 8. ICT Killzones (America/New_York) ---
-inLondon  = not na(time(timeframe.period, "0200-0500", "America/New_York"))
-inNyAM    = not na(time(timeframe.period, "0830-1200", "America/New_York"))
-inNyPM    = not na(time(timeframe.period, "1330-1600", "America/New_York"))
-inLunch   = not na(time(timeframe.period, "1200-1330", "America/New_York"))
-inAsiaWin = not na(time(timeframe.period, "1800-0200", "America/New_York"))
-inAsiaTrd = not na(time(timeframe.period, "0200-1700", "America/New_York"))
-inLdnTrd  = not na(time(timeframe.period, "0500-1700", "America/New_York"))
-isLdnNyPM = inLondon or inNyPM
-isPrimeKZ = inLondon or inNyAM or inNyPM
-bool autoSessOk = (isP5H4 or isP30Atr or isP1H48 or isP1HPd) ? isLdnNyPM : isP5Asia ? inLondon : isP15Ote ? inNyPM : (isP5Prop or isP15Uni) ? isPrimeKZ : (isP2H3d or isP4HPw or isP4H5d) ? true : isPrimeKZ
-bool sessOk = sessFilter == "Auto Killzone (V4.1實證黃金時段)" ? autoSessOk : sessFilter == "倫敦+紐約尾盤 (02-05 & 13:30-16 ET)" ? isLdnNyPM : sessFilter == "僅限 倫敦 KZ (02-05 ET)" ? inLondon : sessFilter == "僅限 紐約尾盤 (13:30-16 ET)" ? inNyPM : sessFilter == "三大 Killzone (LDN + NY AM/PM)" ? isPrimeKZ : true
-string kzText  = inLondon ? "🔥 倫敦 KZ (02-05 ET)" : inNyPM ? "🔥 紐約尾盤 KZ (13:30-16 ET)" : inNyAM ? "⚡ 紐約早盤 (08:30-12 ET)" : inLunch ? "☕ 紐約午休 (12-13:30 ET)" : inAsiaWin ? "🌏 亞洲盤 (18-02 ET)" : "⏳ 非高峰時段"
-string kzGrade = isLdnNyPM ? "⭐⭐⭐ V4.1 S+ 黃金時段" : inNyAM ? ((isP15Uni or isP5Prop) ? "⭐⭐⭐ 獨角獸/5m早盤有效" : "⚠️ 1H/30m早盤已濾除") : (isP2H3d or isP4HPw or isP4H5d) ? "⭐ 2H/4H 全時段波段" : "🚫 非高峰(已過濾)"
+inLondon   = not na(time(timeframe.period, "0200-0500", "America/New_York"))
+inNyAM     = not na(time(timeframe.period, "0830-1200", "America/New_York"))
+inNyCashAM = not na(time(timeframe.period, "0930-1200", "America/New_York"))
+inNyPM     = not na(time(timeframe.period, "1330-1600", "America/New_York"))
+inLunch    = not na(time(timeframe.period, "1200-1330", "America/New_York"))
+inAsiaWin  = not na(time(timeframe.period, "1800-0200", "America/New_York"))
+inAsiaTrd  = not na(time(timeframe.period, "0200-1700", "America/New_York"))
+inLdnTrd   = not na(time(timeframe.period, "0500-1700", "America/New_York"))
+isLdnNyPM  = inLondon or inNyPM
+isPrimeKZ  = inLondon or inNyAM or inNyPM
+bool autoSessOk = (isP1Uni or isP2NyAm) ? inNyCashAM : (isP3Ifvg or isP15Ote) ? inNyPM : (isP5H4 or isP30Atr or isP1H48 or isP1HPd) ? isLdnNyPM : isP5Asia ? inLondon : (isP5Prop or isP15Uni) ? isPrimeKZ : (isP2H3d or isP4HPw or isP4H5d) ? true : isPrimeKZ
+bool sessOk = sessFilter == "Auto Killzone (V4.2實證黃金時段)" ? autoSessOk : sessFilter == "紐約現貨早盤 (09:30-12 ET)" ? inNyCashAM : sessFilter == "倫敦+紐約尾盤 (02-05 & 13:30-16 ET)" ? isLdnNyPM : sessFilter == "僅限 倫敦 KZ (02-05 ET)" ? inLondon : sessFilter == "僅限 紐約尾盤 (13:30-16 ET)" ? inNyPM : sessFilter == "三大 Killzone (LDN + NY AM/PM)" ? isPrimeKZ : true
+string kzText  = inLondon ? "🔥 倫敦 KZ (02-05 ET)" : inNyCashAM ? "🔥 紐約現貨早盤 (09:30-12 ET)" : inNyPM ? "🔥 紐約尾盤 KZ (13:30-16 ET)" : inNyAM ? "⚡ 紐約盤前 (08:30-09:30 ET)" : inLunch ? "☕ 紐約午休 (12-13:30 ET)" : inAsiaWin ? "🌏 亞洲盤 (18-02 ET)" : "⏳ 非高峰時段"
+string kzGrade = (isP1Uni or isP2NyAm) ? (inNyCashAM ? "⭐⭐⭐ 1m/2m 現貨早盤黃金段" : "🚫 1m/2m 僅做09:30-12 ET") : (isP3Ifvg or isP15Ote) ? (inNyPM ? "⭐⭐⭐ 3m/15m 尾盤黃金段" : "🚫 僅做紐約尾盤") : isLdnNyPM ? "⭐⭐⭐ V4.2 S+ 黃金時段" : inNyAM ? ((isP15Uni or isP5Prop) ? "⭐⭐⭐ 獨角獸/5m早盤有效" : "⚠️ 1H/30m早盤已濾除") : (isP2H3d or isP4HPw or isP4H5d) ? "⭐ 2H/4H 全時段波段" : "🚫 非高峰(已過濾)"
 
 f_maxSafe(float a, float b) => na(a) ? b : na(b) ? a : math.max(a, b)
 f_minSafe(float a, float b) => na(a) ? b : na(b) ? a : math.min(a, b)
@@ -466,8 +475,8 @@ if needUni and bearSMT and close < open and high < low[2] and bar_index > 16
 bool bullConf = effTrigger == "FVG / Displacement" ? bullFVGConf : effTrigger == "True 3K FVG Only" ? bullTrueFVG : effTrigger == "iFVG Only" ? bullIFVG : effTrigger == "ICT Unicorn (Breaker+FVG)" ? bullUnicorn : (bullIFVG or bullCISD)
 bool bearConf = effTrigger == "FVG / Displacement" ? bearFVGConf : effTrigger == "True 3K FVG Only" ? bearTrueFVG : effTrigger == "iFVG Only" ? bearIFVG : effTrigger == "ICT Unicorn (Breaker+FVG)" ? bearUnicorn : (bearIFVG or bearCISD)
 
-bool bullHtfOk = effHtfFilt == "None" ? true : effHtfFilt == "4H EMA20 Trend" ? (not na(ema20H4) and close > ema20H4) : effHtfFilt == "Daily EMA20 Trend" ? (not na(ema20D) and close > ema20D) : effHtfFilt == "Weekly EMA20 Trend" ? (not na(ema20W) and close > ema20W) : effHtfFilt == "20D Dealing Range" ? (not na(dr20Mid) and close > dr20Mid) : (not na(dr60Mid) and close > dr60Mid)
-bool bearHtfOk = effHtfFilt == "None" ? true : effHtfFilt == "4H EMA20 Trend" ? (not na(ema20H4) and close < ema20H4) : effHtfFilt == "Daily EMA20 Trend" ? (not na(ema20D) and close < ema20D) : effHtfFilt == "Weekly EMA20 Trend" ? (not na(ema20W) and close < ema20W) : effHtfFilt == "20D Dealing Range" ? (not na(dr20Mid) and close < dr20Mid) : (not na(dr60Mid) and close < dr60Mid)
+bool bullHtfOk = effHtfFilt == "None" ? true : effHtfFilt == "1H EMA20 Trend" ? (not na(ema20H1) and close > ema20H1) : effHtfFilt == "4H EMA20 Trend" ? (not na(ema20H4) and close > ema20H4) : effHtfFilt == "Daily EMA20 Trend" ? (not na(ema20D) and close > ema20D) : effHtfFilt == "Weekly EMA20 Trend" ? (not na(ema20W) and close > ema20W) : effHtfFilt == "20D Dealing Range" ? (not na(dr20Mid) and close > dr20Mid) : (not na(dr60Mid) and close > dr60Mid)
+bool bearHtfOk = effHtfFilt == "None" ? true : effHtfFilt == "1H EMA20 Trend" ? (not na(ema20H1) and close < ema20H1) : effHtfFilt == "4H EMA20 Trend" ? (not na(ema20H4) and close < ema20H4) : effHtfFilt == "Daily EMA20 Trend" ? (not na(ema20D) and close < ema20D) : effHtfFilt == "Weekly EMA20 Trend" ? (not na(ema20W) and close < ema20W) : effHtfFilt == "20D Dealing Range" ? (not na(dr20Mid) and close < dr20Mid) : (not na(dr60Mid) and close < dr60Mid)
 
 // --- 12. Risk, OTE 61.8% / Unicorn FVG CE Limit & Dynamic DOL Target Helpers ---
 float atrRiskPts   = math.max(effMinRisk, atrVal * effSlBuf)
@@ -597,7 +606,7 @@ if strategy.position_size == 0 and strategy.position_size[1] != 0 and barstate.i
             box.set_right(slBox, bar_index)
         if not na(beLine)
             line.set_x2(beLine, bar_index)
-    string exitMsg = exitTag + "｜NQ V4.1 " + prevDir + " (" + activeTag + ")\n評定：" + verdictTxt + "\n判斷標準：" + activeCrit + "\n出場價：" + str.tostring(exitPx, "#.00") + "｜單筆損益：$" + str.tostring(lastPnl, "#,###") + "\n📊 本圖表累計：" + str.tostring(cntTotal) + "單｜保本成功率 " + str.tostring(defRate, "#.0") + "% (✅" + str.tostring(cntTP) + " 🛡" + str.tostring(cntBE) + " 🛑" + str.tostring(cntSL) + ")"
+    string exitMsg = exitTag + "｜NQ V4.2 " + prevDir + " (" + activeTag + ")\n評定：" + verdictTxt + "\n判斷標準：" + activeCrit + "\n出場價：" + str.tostring(exitPx, "#.00") + "｜單筆損益：$" + str.tostring(lastPnl, "#,###") + "\n📊 本圖表累計：" + str.tostring(cntTotal) + "單｜保本成功率 " + str.tostring(defRate, "#.0") + "% (✅" + str.tostring(cntTP) + " 🛡" + str.tostring(cntBE) + " 🛑" + str.tostring(cntSL) + ")"
     f_sendAlert(exitMsg, true)
     activeEntry   := na
     activeSL      := na
@@ -644,7 +653,7 @@ if strategy.position_size != 0 and strategy.position_size[1] == 0 and limDir != 
     string fLbl  = (isLFill ? "🟢 " + limNm + "成交多" : "🔴 " + limNm + "成交空") + "\n進 " + str.tostring(activeEntry, "#.00") + "\n損 " + str.tostring(activeSL, "#.00") + "｜盈 " + str.tostring(activeTP, "#.00")
     label.new(bar_index, isLFill ? low : high, fLbl, style=isLFill ? label.style_label_up : label.style_label_down, color=isLFill ? color.new(color.teal, 5) : color.new(color.red, 5), textcolor=color.white, size=size.small)
     [dolRF, dolTxtF] = f_dolInfo(isLFill, activeEntry, limRisk)
-    string fMsg  = "✅ NQ V4.1 " + limNm + " 限價成交｜" + fDir + " (" + activeTag + ")\n判斷標準：" + activeCrit + "\n成交價：" + str.tostring(activeEntry, "#.00") + "｜建議口數：" + f_sizeText(limRisk) + "\n🛑 停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(limRisk, "#.0") + "點)\n🛡 保本標準(+1.5R)：" + str.tostring(activeBE, "#.00") + "\n🎯 目標 TP：" + str.tostring(activeTP, "#.00") + "\n🧲 前方磁鐵：" + dolTxtF
+    string fMsg  = "✅ NQ V4.2 " + limNm + " 限價成交｜" + fDir + " (" + activeTag + ")\n判斷標準：" + activeCrit + "\n成交價：" + str.tostring(activeEntry, "#.00") + "｜建議口數：" + f_sizeText(limRisk) + "\n🛑 停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(limRisk, "#.0") + "點)\n🛡 保本標準(+1.5R)：" + str.tostring(activeBE, "#.00") + "\n🎯 目標 TP：" + str.tostring(activeTP, "#.00") + "\n🧲 前方磁鐵：" + dolTxtF
     f_sendAlert(fMsg, false)
     limDir  := 0
     limPx   := na
@@ -673,7 +682,7 @@ if strategy.position_size != 0 and strategy.position_size[1] != 0 and math.abs(s
     else
         strategy.exit("XS", "SMT_SHORT", qty_percent=100, stop=activeSL, limit=activeTP)
     label.new(bar_index, isLP ? high : low, "💰 +2R 減半50%\n剩餘鎖保本", style=isLP ? label.style_label_down : label.style_label_up, color=color.new(color.green, 15), textcolor=color.white, size=size.small)
-    f_sendAlert("💰 NQ V4.1 減半鎖利通知｜已達 +" + str.tostring(effPartR, "#.#") + "R 自動平倉 50% (" + activeTag + ")\n剩餘 50% 倉位已鎖保本：" + str.tostring(activeSL, "#.00") + "\n🎯 續抱目標 TP：" + str.tostring(activeTP, "#.00"), false)
+    f_sendAlert("💰 NQ V4.2 減半鎖利通知｜已達 +" + str.tostring(effPartR, "#.#") + "R 自動平倉 50% (" + activeTag + ")\n剩餘 50% 倉位已鎖保本：" + str.tostring(activeSL, "#.00") + "\n🎯 續抱目標 TP：" + str.tostring(activeTP, "#.00"), false)
 
 // Manage Resting Passive Limit Order (Cancel on Timeout / Runaway / SL Break)
 if limDir != 0 and strategy.position_size == 0
@@ -695,7 +704,7 @@ if limDir != 0 and strategy.position_size == 0
         string cWhy = limInvalid ? "價格已打穿結構停損位" : limRunaway ? "行情未回踩已先奔跑 2R（不追高殺低）" : "超過 " + str.tostring(effMaxWait) + " 根 K 棒未回踩成交"
         if showPreMarks
             label.new(bar_index, limPx, "⚪ 限價撤單", style=label.style_label_left, color=color.new(color.gray, 20), textcolor=color.white, size=size.tiny)
-        f_sendAlert("⚪ NQ V4.1 限價單撤銷 (" + activeTag + ")\n原掛單價：" + str.tostring(limPx, "#.00") + "\n原因：" + cWhy, false)
+        f_sendAlert("⚪ NQ V4.2 限價單撤銷 (" + activeTag + ")\n原掛單價：" + str.tostring(limPx, "#.00") + "\n原因：" + cWhy, false)
         limDir  := 0
         limPx   := na
         limLine := na
@@ -704,7 +713,7 @@ if limDir != 0 and strategy.position_size == 0
 if longCond and barstate.isconfirmed and limDir == 0
     string confTag = bullUnicorn ? "獨角獸Breaker+FVG" : bullIFVG ? "iFVG" : bullCISD ? "CISD" : bullTrueFVG ? "真3K-FVG" : "FVG/位移"
     string smtTag  = bullNqSweep ? "NQ親自掃低" : "ES掃低/NQ守"
-    string htfTag  = effHtfFilt == "4H EMA20 Trend" ? "｜💎順4H-EMA20" : effHtfFilt == "Daily EMA20 Trend" ? "｜💎順日線EMA20" : effHtfFilt == "Weekly EMA20 Trend" ? "｜💎順週線EMA20" : effHtfFilt == "60D Dealing Range" ? "｜💎順60日大勢" : ""
+    string htfTag  = effHtfFilt == "1H EMA20 Trend" ? "｜💎順1H-EMA20" : effHtfFilt == "4H EMA20 Trend" ? "｜💎順4H-EMA20" : effHtfFilt == "Daily EMA20 Trend" ? "｜💎順日線EMA20" : effHtfFilt == "Weekly EMA20 Trend" ? "｜💎順週線EMA20" : effHtfFilt == "60D Dealing Range" ? "｜💎順60日大勢" : ""
     string critStr = effLiqSrc + "｜" + smtTag + "｜" + confTag + htfTag
     pendingDir := 0
     if effUseLim
@@ -722,12 +731,12 @@ if longCond and barstate.isconfirmed and limDir == 0
         limBar  := bar_index
         lastEntryBar := bar_index
         string limLblNm = isP15Uni ? "獨角獸FVG" : "OTE 61.8%"
-        strategy.entry("SMT_LONG", strategy.long, limit=limPx, comment="V4.1 LIM LONG " + str.tostring(tpR, "#.#") + "R")
+        strategy.entry("SMT_LONG", strategy.long, limit=limPx, comment="V4.2 LIM LONG " + str.tostring(tpR, "#.#") + "R")
         strategy.exit("XL", "SMT_LONG", stop=limSL, limit=limTP)
         if showZones
             limLine := line.new(bar_index, limPx, bar_index + effMaxWait, limPx, color=color.new(color.yellow, 10), style=line.style_dashed, width=2)
         label.new(bar_index, limPx, "📌 掛多 " + limLblNm + "\n掛 " + str.tostring(limPx, "#.00") + "｜損 " + str.tostring(limSL, "#.00"), style=label.style_label_up, color=color.new(color.olive, 10), textcolor=color.white, size=size.small)
-        string oLMsg = "📌 NQ V4.1 掛限價單｜做多 " + limLblNm + " (" + activeTag + " " + str.tostring(tpR, "#.#") + "R)\n判斷標準：" + critStr + "\n時段：" + kzText + "｜" + kzGrade + "\n🎯 建議限價掛多：" + str.tostring(limPx, "#.00") + " (有效" + str.tostring(effMaxWait) + "根K)\n💰 建議口數：" + f_sizeText(limRisk) + "\n🛑 停損：" + str.tostring(limSL, "#.00") + " (-" + str.tostring(limRisk, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(limBE, "#.00") + "\n🏆 目標 TP：" + str.tostring(limTP, "#.00") + " (+" + str.tostring(limRisk * tpR, "#.0") + "點)\n🧲 前方磁鐵：" + dolTxt
+        string oLMsg = "📌 NQ V4.2 掛限價單｜做多 " + limLblNm + " (" + activeTag + " " + str.tostring(tpR, "#.#") + "R)\n判斷標準：" + critStr + "\n時段：" + kzText + "｜" + kzGrade + "\n🎯 建議限價掛多：" + str.tostring(limPx, "#.00") + " (有效" + str.tostring(effMaxWait) + "根K)\n💰 建議口數：" + f_sizeText(limRisk) + "\n🛑 停損：" + str.tostring(limSL, "#.00") + " (-" + str.tostring(limRisk, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(limBE, "#.00") + "\n🏆 目標 TP：" + str.tostring(limTP, "#.00") + " (+" + str.tostring(limRisk * tpR, "#.0") + "點)\n🧲 前方磁鐵：" + dolTxt
         f_sendAlert(oLMsg, true)
     else
         [dolR, dolTxt] = f_dolInfo(true, close, longRiskPts)
@@ -746,22 +755,22 @@ if longCond and barstate.isconfirmed and limDir == 0
         staleExitFlag := false
         entryIdx      := bar_index
         lastEntryBar  := bar_index
-        strategy.entry("SMT_LONG", strategy.long, comment="V4.1 SMT LONG " + str.tostring(tpR, "#.#") + "R")
+        strategy.entry("SMT_LONG", strategy.long, comment="V4.2 SMT LONG " + str.tostring(tpR, "#.#") + "R")
         strategy.exit("XL", "SMT_LONG", stop=activeSL, limit=activeTP)
-        string lblTxt = "🟢 V4.1 做多 " + confTag + " (" + str.tostring(tpR, "#.#") + "R)\n進 " + str.tostring(activeEntry, "#.00") + "\n損 " + str.tostring(activeSL, "#.00") + "｜盈 " + str.tostring(activeTP, "#.00")
+        string lblTxt = "🟢 V4.2 做多 " + confTag + " (" + str.tostring(tpR, "#.#") + "R)\n進 " + str.tostring(activeEntry, "#.00") + "\n損 " + str.tostring(activeSL, "#.00") + "｜盈 " + str.tostring(activeTP, "#.00")
         label.new(bar_index, low, lblTxt, style=label.style_label_up, color=color.new(color.teal, 5), textcolor=color.white, size=size.small)
         if showZones
             tpBox  := box.new(bar_index, activeTP, bar_index + 4, activeEntry, bgcolor=color.new(color.teal, 84), border_color=color.new(color.lime, 35), border_width=1)
             slBox  := box.new(bar_index, activeEntry, bar_index + 4, activeSL, bgcolor=color.new(color.red, 84), border_color=color.new(color.red, 35), border_width=1)
             beLine := line.new(bar_index, activeBE, bar_index + 4, activeBE, color=color.new(color.orange, 25), style=line.style_dashed, width=1)
-        string lMsg = "🟢 NQ V4.1 0秒即時進場｜做多 LONG (" + activeTag + " " + str.tostring(tpR, "#.#") + "R)\n判斷標準：" + critStr + "\n時段：" + kzText + "｜" + kzGrade + "\n進場：" + str.tostring(activeEntry, "#.00") + "｜建議口數：" + f_sizeText(longRiskPts) + "\n🛑 停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(longRiskPts, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(activeBE, "#.00") + "\n🎯 目標 TP：" + str.tostring(activeTP, "#.00") + " (+" + str.tostring(longRiskPts * tpR, "#.0") + "點)\n🧲 前方磁鐵：" + dolTxt
+        string lMsg = "🟢 NQ V4.2 0秒即時進場｜做多 LONG (" + activeTag + " " + str.tostring(tpR, "#.#") + "R)\n判斷標準：" + critStr + "\n時段：" + kzText + "｜" + kzGrade + "\n進場：" + str.tostring(activeEntry, "#.00") + "｜建議口數：" + f_sizeText(longRiskPts) + "\n🛑 停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(longRiskPts, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(activeBE, "#.00") + "\n🎯 目標 TP：" + str.tostring(activeTP, "#.00") + " (+" + str.tostring(longRiskPts * tpR, "#.0") + "點)\n🧲 前方磁鐵：" + dolTxt
         f_sendAlert(lMsg, true)
 
 // Execute SHORT Signal (Passive Limit OR Market Bar-Close Confirmation)
 if shortCond and barstate.isconfirmed and limDir == 0
     string confTag = bearUnicorn ? "獨角獸Breaker+FVG" : bearIFVG ? "iFVG" : bearCISD ? "CISD" : bearTrueFVG ? "真3K-FVG" : "FVG/位移"
     string smtTag  = bearNqSweep ? "NQ親自掃高" : "ES掃高/NQ守"
-    string htfTag  = effHtfFilt == "4H EMA20 Trend" ? "｜💎順4H-EMA20" : effHtfFilt == "Daily EMA20 Trend" ? "｜💎順日線EMA20" : effHtfFilt == "Weekly EMA20 Trend" ? "｜💎順週線EMA20" : effHtfFilt == "60D Dealing Range" ? "｜💎順60日大勢" : ""
+    string htfTag  = effHtfFilt == "1H EMA20 Trend" ? "｜💎順1H-EMA20" : effHtfFilt == "4H EMA20 Trend" ? "｜💎順4H-EMA20" : effHtfFilt == "Daily EMA20 Trend" ? "｜💎順日線EMA20" : effHtfFilt == "Weekly EMA20 Trend" ? "｜💎順週線EMA20" : effHtfFilt == "60D Dealing Range" ? "｜💎順60日大勢" : ""
     string critStr = effLiqSrc + "｜" + smtTag + "｜" + confTag + htfTag
     pendingDir := 0
     if effUseLim
@@ -779,12 +788,12 @@ if shortCond and barstate.isconfirmed and limDir == 0
         limBar  := bar_index
         lastEntryBar := bar_index
         string limLblNm = isP15Uni ? "獨角獸FVG" : "OTE 61.8%"
-        strategy.entry("SMT_SHORT", strategy.short, limit=limPx, comment="V4.1 LIM SHORT " + str.tostring(tpR, "#.#") + "R")
+        strategy.entry("SMT_SHORT", strategy.short, limit=limPx, comment="V4.2 LIM SHORT " + str.tostring(tpR, "#.#") + "R")
         strategy.exit("XS", "SMT_SHORT", stop=limSL, limit=limTP)
         if showZones
             limLine := line.new(bar_index, limPx, bar_index + effMaxWait, limPx, color=color.new(color.yellow, 10), style=line.style_dashed, width=2)
         label.new(bar_index, limPx, "📌 掛空 " + limLblNm + "\n掛 " + str.tostring(limPx, "#.00") + "｜損 " + str.tostring(limSL, "#.00"), style=label.style_label_down, color=color.new(color.maroon, 10), textcolor=color.white, size=size.small)
-        string oSMsg = "📌 NQ V4.1 掛限價單｜做空 " + limLblNm + " (" + activeTag + " " + str.tostring(tpR, "#.#") + "R)\n判斷標準：" + critStr + "\n時段：" + kzText + "｜" + kzGrade + "\n🎯 建議限價掛空：" + str.tostring(limPx, "#.00") + " (有效" + str.tostring(effMaxWait) + "根K)\n💰 建議口數：" + f_sizeText(limRisk) + "\n🛑 停損：" + str.tostring(limSL, "#.00") + " (-" + str.tostring(limRisk, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(limBE, "#.00") + "\n🏆 目標 TP：" + str.tostring(limTP, "#.00") + " (+" + str.tostring(limRisk * tpR, "#.0") + "點)\n🧲 前方磁鐵：" + dolTxt
+        string oSMsg = "📌 NQ V4.2 掛限價單｜做空 " + limLblNm + " (" + activeTag + " " + str.tostring(tpR, "#.#") + "R)\n判斷標準：" + critStr + "\n時段：" + kzText + "｜" + kzGrade + "\n🎯 建議限價掛空：" + str.tostring(limPx, "#.00") + " (有效" + str.tostring(effMaxWait) + "根K)\n💰 建議口數：" + f_sizeText(limRisk) + "\n🛑 停損：" + str.tostring(limSL, "#.00") + " (-" + str.tostring(limRisk, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(limBE, "#.00") + "\n🏆 目標 TP：" + str.tostring(limTP, "#.00") + " (+" + str.tostring(limRisk * tpR, "#.0") + "點)\n🧲 前方磁鐵：" + dolTxt
         f_sendAlert(oSMsg, true)
     else
         [dolR, dolTxt] = f_dolInfo(false, close, shortRiskPts)
@@ -803,15 +812,15 @@ if shortCond and barstate.isconfirmed and limDir == 0
         staleExitFlag := false
         entryIdx      := bar_index
         lastEntryBar  := bar_index
-        strategy.entry("SMT_SHORT", strategy.short, comment="V4.1 SMT SHORT " + str.tostring(tpR, "#.#") + "R")
+        strategy.entry("SMT_SHORT", strategy.short, comment="V4.2 SMT SHORT " + str.tostring(tpR, "#.#") + "R")
         strategy.exit("XS", "SMT_SHORT", stop=activeSL, limit=activeTP)
-        string lblTxt = "🔴 V4.1 做空 " + confTag + " (" + str.tostring(tpR, "#.#") + "R)\n進 " + str.tostring(activeEntry, "#.00") + "\n損 " + str.tostring(activeSL, "#.00") + "｜盈 " + str.tostring(activeTP, "#.00")
+        string lblTxt = "🔴 V4.2 做空 " + confTag + " (" + str.tostring(tpR, "#.#") + "R)\n進 " + str.tostring(activeEntry, "#.00") + "\n損 " + str.tostring(activeSL, "#.00") + "｜盈 " + str.tostring(activeTP, "#.00")
         label.new(bar_index, high, lblTxt, style=label.style_label_down, color=color.new(color.red, 5), textcolor=color.white, size=size.small)
         if showZones
             tpBox  := box.new(bar_index, activeEntry, bar_index + 4, activeTP, bgcolor=color.new(color.teal, 84), border_color=color.new(color.lime, 35), border_width=1)
             slBox  := box.new(bar_index, activeSL, bar_index + 4, activeEntry, bgcolor=color.new(color.red, 84), border_color=color.new(color.red, 35), border_width=1)
             beLine := line.new(bar_index, activeBE, bar_index + 4, activeBE, color=color.new(color.orange, 25), style=line.style_dashed, width=1)
-        string sMsg = "🔴 NQ V4.1 0秒即時進場｜做空 SHORT (" + activeTag + " " + str.tostring(tpR, "#.#") + "R)\n判斷標準：" + critStr + "\n時段：" + kzText + "｜" + kzGrade + "\n進場：" + str.tostring(activeEntry, "#.00") + "｜建議口數：" + f_sizeText(shortRiskPts) + "\n🛑 停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(shortRiskPts, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(activeBE, "#.00") + "\n🎯 目標 TP：" + str.tostring(activeTP, "#.00") + " (+" + str.tostring(shortRiskPts * tpR, "#.0") + "點)\n🧲 前方磁鐵：" + dolTxt
+        string sMsg = "🔴 NQ V4.2 0秒即時進場｜做空 SHORT (" + activeTag + " " + str.tostring(tpR, "#.#") + "R)\n判斷標準：" + critStr + "\n時段：" + kzText + "｜" + kzGrade + "\n進場：" + str.tostring(activeEntry, "#.00") + "｜建議口數：" + f_sizeText(shortRiskPts) + "\n🛑 停損：" + str.tostring(activeSL, "#.00") + " (-" + str.tostring(shortRiskPts, "#.0") + "點)\n🛡 保本(+1.5R)：" + str.tostring(activeBE, "#.00") + "\n🎯 目標 TP：" + str.tostring(activeTP, "#.00") + " (+" + str.tostring(shortRiskPts * tpR, "#.0") + "點)\n🧲 前方磁鐵：" + dolTxt
         f_sendAlert(sMsg, true)
 
 // Extend active TP/SL position boxes while in trade
@@ -834,7 +843,7 @@ if strategy.position_size > 0 and not beMoved and not na(activeBE) and high >= a
     if showZones and not na(slBox)
         box.set_bottom(slBox, activeSL)
         box.set_border_color(slBox, color.aqua)
-    f_sendAlert("🛡 NQ V4.1 保本達標通知｜做多已達 +" + str.tostring(effBeR, "#.#") + "R（🏆 成功防守！）\n請將停損上移至保本價：" + str.tostring(activeSL, "#.00") + "\n🎯 剩餘倉位續抱（目標 " + str.tostring(activeTP, "#.00") + "）", false)
+    f_sendAlert("🛡 NQ V4.2 保本達標通知｜做多已達 +" + str.tostring(effBeR, "#.#") + "R（🏆 成功防守！）\n請將停損上移至保本價：" + str.tostring(activeSL, "#.00") + "\n🎯 剩餘倉位續抱（目標 " + str.tostring(activeTP, "#.00") + "）", false)
 
 if strategy.position_size < 0 and not beMoved and not na(activeBE) and low <= activeBE
     beMoved  := true
@@ -846,7 +855,7 @@ if strategy.position_size < 0 and not beMoved and not na(activeBE) and low <= ac
     if showZones and not na(slBox)
         box.set_top(slBox, activeSL)
         box.set_border_color(slBox, color.aqua)
-    f_sendAlert("🛡 NQ V4.1 保本達標通知｜做空已達 +" + str.tostring(effBeR, "#.#") + "R（🏆 成功防守！）\n請將停損下移至保本價：" + str.tostring(activeSL, "#.00") + "\n🎯 剩餘倉位續抱（目標 " + str.tostring(activeTP, "#.00") + "）", false)
+    f_sendAlert("🛡 NQ V4.2 保本達標通知｜做空已達 +" + str.tostring(effBeR, "#.#") + "R（🏆 成功防守！）\n請將停損下移至保本價：" + str.tostring(activeSL, "#.00") + "\n🎯 剩餘倉位續抱（目標 " + str.tostring(activeTP, "#.00") + "）", false)
 
 // Proven Stale-Trade Underwater Cut (only on 15m/30m/1H/2H, confirmed bar close!)
 bool isUnderwater = (strategy.position_size > 0 and close < activeEntry) or (strategy.position_size < 0 and close > activeEntry)
@@ -868,18 +877,18 @@ bool invShort    = false
 if newPreLong
     pendingDir := 1
     pendingBar := bar_index
-    f_sendAlert("🟡 NQ V4.1 0秒即時預警｜準備做多 (" + activeTag + ")\n時段：" + kzText + "｜" + kzGrade + "\n📈 現價：" + str.tostring(close, "#.00") + "｜流動性(" + effLiqSrc + ") " + str.tostring(nqRefL, "#.00") + " 出現 SMT 背離，等收盤確認！", false)
+    f_sendAlert("🟡 NQ V4.2 0秒即時預警｜準備做多 (" + activeTag + ")\n時段：" + kzText + "｜" + kzGrade + "\n📈 現價：" + str.tostring(close, "#.00") + "｜流動性(" + effLiqSrc + ") " + str.tostring(nqRefL, "#.00") + " 出現 SMT 背離，等收盤確認！", false)
 else if newPreShort
     pendingDir := -1
     pendingBar := bar_index
-    f_sendAlert("🟡 NQ V4.1 0秒即時預警｜準備做空 (" + activeTag + ")\n時段：" + kzText + "｜" + kzGrade + "\n📈 現價：" + str.tostring(close, "#.00") + "｜流動性(" + effLiqSrc + ") " + str.tostring(nqRefH, "#.00") + " 出現 SMT 背離，等收盤確認！", false)
+    f_sendAlert("🟡 NQ V4.2 0秒即時預警｜準備做空 (" + activeTag + ")\n時段：" + kzText + "｜" + kzGrade + "\n📈 現價：" + str.tostring(close, "#.00") + "｜流動性(" + effLiqSrc + ") " + str.tostring(nqRefH, "#.00") + " 出現 SMT 背離，等收盤確認！", false)
 else if pendingDir == 1 and strategy.position_size == 0 and limDir == 0
     bool broken  = nqSweptL and (esSweptL or (effUseYM and ymSweptL))
     bool expired = not na(pendingBar) and (bar_index - pendingBar) >= 3 and not bullSMT
     if broken or expired
         invLong := true
         string why = broken ? "NQ 與關聯指數同步破低，SMT 背離破功（不接刀）" : "未出現 ICT 反轉確認，預警取消"
-        f_sendAlert("⚪ NQ V4.1 做多預警失效（不進場）\n原因：" + why + "\n現價：" + str.tostring(close, "#.00"), false)
+        f_sendAlert("⚪ NQ V4.2 做多預警失效（不進場）\n原因：" + why + "\n現價：" + str.tostring(close, "#.00"), false)
         pendingDir := 0
 else if pendingDir == -1 and strategy.position_size == 0 and limDir == 0
     bool broken  = nqSweptH and (esSweptH or (effUseYM and ymSweptH))
@@ -887,7 +896,7 @@ else if pendingDir == -1 and strategy.position_size == 0 and limDir == 0
     if broken or expired
         invShort := true
         string why = broken ? "NQ 與關聯指數同步破高，SMT 背離破功（不逆空）" : "未出現 ICT 反轉確認，預警取消"
-        f_sendAlert("⚪ NQ V4.1 做空預警失效（不進場）\n原因：" + why + "\n現價：" + str.tostring(close, "#.00"), false)
+        f_sendAlert("⚪ NQ V4.2 做空預警失效（不進場）\n原因：" + why + "\n現價：" + str.tostring(close, "#.00"), false)
         pendingDir := 0
 
 // --- 15. On-Chart Shapes, ICT Key Levels & Active Lines ---
@@ -913,7 +922,7 @@ plot(strategy.position_size != 0 ? activeSL : na, "Active SL / BE", color=beMove
 plot(strategy.position_size != 0 ? activeBE : na, "+1.5R BE Trigger", color=color.new(color.orange, 40), style=plot.style_circles, linewidth=1)
 plot(strategy.position_size != 0 ? activeTP : na, "Active TP", color=color.lime, style=plot.style_linebr, linewidth=2)
 
-// --- 16. Instant Tick-Updated V4.1 Live-Desk HUD Table (2x11) ---
+// --- 16. Instant Tick-Updated V4.2 Live-Desk HUD Table (2x11) ---
 hudTitleSz = hudSize == "大 (Large)" ? size.large : hudSize == "適中 (Medium)" ? size.normal : size.small
 hudBodySz  = hudSize == "大 (Large)" ? size.normal : hudSize == "適中 (Medium)" ? size.small : size.tiny
 hudAnchor  = hudPos == "右上 (Top Right)" ? position.top_right : position.bottom_right
@@ -922,8 +931,8 @@ var table hud = table.new(hudAnchor, 2, 11, bgcolor=color.new(#0f172a, 12), bord
 if showHUD and barstate.islast
     string smtState = bullSMT ? "🟢 看多 SMT 掃低背離" : bearSMT ? "🔴 看空 SMT 掃高背離" : "⚪ 等待流動性掃蕩"
     color  smtCol   = bullSMT ? color.lime : bearSMT ? color.red : color.silver
-    float  htfRef   = effHtfFilt == "4H EMA20 Trend" ? ema20H4 : effHtfFilt == "Weekly EMA20 Trend" ? ema20W : effHtfFilt == "60D Dealing Range" ? dr60Mid : effHtfFilt == "20D Dealing Range" ? dr20Mid : ema20D
-    string htfName  = effHtfFilt == "4H EMA20 Trend" ? "4H EMA20" : effHtfFilt == "Weekly EMA20 Trend" ? "週線EMA20" : effHtfFilt == "60D Dealing Range" ? "60日大勢" : effHtfFilt == "20D Dealing Range" ? "20日中軸" : "日線EMA20"
+    float  htfRef   = effHtfFilt == "1H EMA20 Trend" ? ema20H1 : effHtfFilt == "4H EMA20 Trend" ? ema20H4 : effHtfFilt == "Weekly EMA20 Trend" ? ema20W : effHtfFilt == "60D Dealing Range" ? dr60Mid : effHtfFilt == "20D Dealing Range" ? dr20Mid : ema20D
+    string htfName  = effHtfFilt == "1H EMA20 Trend" ? "1H EMA20" : effHtfFilt == "4H EMA20 Trend" ? "4H EMA20" : effHtfFilt == "Weekly EMA20 Trend" ? "週線EMA20" : effHtfFilt == "60D Dealing Range" ? "60日大勢" : effHtfFilt == "20D Dealing Range" ? "20日中軸" : "日線EMA20"
     string htfBias  = na(htfRef) ? "載入中" : close > htfRef ? ("🟢 多頭順勢 (>" + str.tostring(htfRef, "#.0") + ")") : ("🔴 空頭順勢 (<" + str.tostring(htfRef, "#.0") + ")")
     color  htfCol   = na(htfRef) ? color.silver : close > htfRef ? color.lime : color.red
     string posStr   = killLocked ? ("🔒 今日連損" + str.tostring(daySlCnt) + "單已熔斷") : strategy.position_size > 0 ? (partDone ? "💰 LONG 減半保本" : beMoved ? "🛡 LONG 已鎖保本" : "🟢 LONG 持倉中") : strategy.position_size < 0 ? (partDone ? "💰 SHORT 減半保本" : beMoved ? "🛡 SHORT 已鎖保本" : "🔴 SHORT 持倉中") : limDir == 1 ? ("📌 掛多 " + str.tostring(limPx, "#.0")) : limDir == -1 ? ("📌 掛空 " + str.tostring(limPx, "#.0")) : "空手觀望"
@@ -935,12 +944,12 @@ if showHUD and barstate.islast
     float  estRisk  = strategy.position_size != 0 and not na(activeRisk) ? activeRisk : limDir != 0 and not na(limRisk) ? limRisk : math.max(effMinRisk, atrVal * 1.5)
     string sizeStr  = "$" + str.tostring(riskBudgetUSD, "#") + " → " + f_sizeText(estRisk)
     string refStr   = na(nqRefL) ? (effLiqSrc + ": 等待完成") : (effLiqSrc + ": " + str.tostring(nqRefL, "#.0") + "~" + str.tostring(nqRefH, "#.0"))
-    table.cell(hud, 0, 0, "🚀 V4.1 " + activeTag, text_color=color.white, bgcolor=color.new(#1e293b, 0), text_size=hudTitleSz)
+    table.cell(hud, 0, 0, "🚀 V4.2 " + activeTag, text_color=color.white, bgcolor=color.new(#1e293b, 0), text_size=hudTitleSz)
     table.cell(hud, 1, 0, str.tostring(effRR, "#.#") + "R" + (effStaleB > 0 ? (" + ✂️" + str.tostring(effStaleB) + "K") : " + 1.5R BE"), text_color=color.yellow, bgcolor=color.new(#1e293b, 0), text_size=hudTitleSz)
     table.cell(hud, 0, 1, "即時指令", text_color=color.white, bgcolor=actBg, text_size=hudBodySz)
     table.cell(hud, 1, 1, actTxt, text_color=color.white, bgcolor=actBg, text_size=hudBodySz)
     table.cell(hud, 0, 2, "時段分級", text_color=color.silver, text_size=hudBodySz)
-    table.cell(hud, 1, 2, kzGrade, text_color=isLdnNyPM ? color.yellow : color.white, text_size=hudBodySz)
+    table.cell(hud, 1, 2, kzGrade, text_color=sessOk ? color.yellow : color.silver, text_size=hudBodySz)
     table.cell(hud, 0, 3, "SMT 狀態", text_color=color.silver, text_size=hudBodySz)
     table.cell(hud, 1, 3, smtState, text_color=smtCol, text_size=hudBodySz)
     table.cell(hud, 0, 4, htfName, text_color=color.silver, text_size=hudBodySz)

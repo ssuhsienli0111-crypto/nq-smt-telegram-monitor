@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-NQ Futures ICT + SMT V4.1 Automated Trade Journal & Breakeven-Defense Ledger
+NQ Futures ICT + SMT V4.2 Automated Trade Journal & Breakeven-Defense Ledger
 ============================================================================
-Records EVERY single trade opened by all 7 live V4.1 Multi-Year Verified
-ICT+SMT engines (3.0Y-13.8Y Live-Desk Gauntlet Passed) including:
+Records EVERY single trade opened by all 9 live V4.2 Full-Spectrum Verified
+ICT+SMT engines (1m~4H Live-Desk + 8-Point Neighborhood Passed) including:
+  - 1m  V4.2 Asia Unicorn (Asia H/L Triad NQ-Sweep + Breaker+FVG, NY Cash AM)
+  - 3m  V4.2 London H/L Pure iFVG (NQ-Sweep + Pure iFVG, NY PM)
   - 15m V4.1 ICT Unicorn (London H/L Sweep + Breaker Block & 3K FVG Overlap)
   - 30m V4.1 48H + FVG + Daily EMA20 + 1.5ATR (4R + 4h Stale Cut)
   - 1H  V4.1 Flagship 48H + EMA20 (5R + 6h Stale Cut)
@@ -97,14 +99,18 @@ def attach_london_hl(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def resample_30m_from_15m(df15_raw: pd.DataFrame) -> pd.DataFrame:
+def resample_ohlc_bar(df_raw: pd.DataFrame, rule: str) -> pd.DataFrame:
     agg = {}
     for s in ("nq", "es", "ym"):
         agg[f"{s}_open"] = "first"
         agg[f"{s}_high"] = "max"
         agg[f"{s}_low"] = "min"
         agg[f"{s}_close"] = "last"
-    return df15_raw[list(agg.keys())].resample("30min", label="left", closed="left").agg(agg).dropna()
+    return df_raw[list(agg.keys())].resample(rule, label="left", closed="left").agg(agg).dropna()
+
+
+def resample_30m_from_15m(df15_raw: pd.DataFrame) -> pd.DataFrame:
+    return resample_ohlc_bar(df15_raw, "30min")
 
 
 def compute_unicorn_arrays(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -315,6 +321,8 @@ def generate_engine_journal(
         sess_ok = np.ones(n, dtype=bool)
     elif session == "ldn":
         sess_ok = (hm >= 120) & (hm < 300)
+    elif session == "ny_cash_am":
+        sess_ok = (hm >= 570) & (hm < 720)
     elif session == "ny_pm":
         sess_ok = (hm >= 810) & (hm < 960)
     elif session == "ldn_nypm":
@@ -668,8 +676,22 @@ def summarize_engine(trades: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def main():
-    print("Fetching latest CME NQ/ES/YM multi-timeframe datasets for V4.1 Journal...")
+    print("Fetching latest CME NQ/ES/YM multi-timeframe datasets for V4.2 Journal...")
     daily_maps, weekly_maps, _ = build_daily_weekly_maps()
+
+    df1, df3 = None, None
+    try:
+        nq1, _ = fetch_live_chart("NQ=F", "1m", "7d"); time.sleep(0.15)
+        es1, _ = fetch_live_chart("ES=F", "1m", "7d"); time.sleep(0.15)
+        ym1, _ = fetch_live_chart("YM=F", "1m", "7d"); time.sleep(0.15)
+        df1_al = align_data(nq1.iloc[:-1], es1.iloc[:-1], ym1.iloc[:-1])
+        if len(df1_al) >= 200:
+            df1 = attach_london_hl(attach_daily_and_weekly_maps(attach_causal_htf_levels(df1_al), daily_maps, weekly_maps))
+            df3_al = resample_ohlc_bar(df1_al, "3min")
+            if len(df3_al) >= 120:
+                df3 = attach_london_hl(attach_daily_and_weekly_maps(attach_causal_htf_levels(df3_al), daily_maps, weekly_maps))
+    except Exception as exc:
+        print(f"Warning: 1m/3m live Yahoo fetch skipped ({exc}); preserving historical ledger entries.")
 
     nq15, _ = fetch_live_chart("NQ=F", "15m", "60d"); time.sleep(0.15)
     es15, _ = fetch_live_chart("ES=F", "15m", "60d"); time.sleep(0.15)
@@ -688,8 +710,16 @@ def main():
     ym1h, _ = fetch_live_chart("YM=F", "1h", "730d")
     df1h = attach_london_hl(attach_daily_and_weekly_maps(attach_causal_htf_levels(align_data(nq1h.iloc[:-1], es1h.iloc[:-1], ym1h.iloc[:-1])), daily_maps, weekly_maps))
 
-    # All 7 Live V4.1 Ultimate Champions!
+    # All 9 Live V4.2 Ultimate Champions (1m~1H Intraday + Swing)!
     engines_cfg = [
+        ("v42_1m_uni", "1m V4.2 亞盤獨角獸｜09:30-12 ET 三指數 (5R+2R減半)", "1m", df1,
+         dict(lookback=120, sw=18, min_atr=5.0, sl_buf=1.50, rr=5.0, be_r=1.5, min_r=10.0, max_hold=90,
+              liq_src="asia", trigger="unicorn", htf_filt="none", session="ny_cash_am",
+              use_ym=True, entry_mode="mkt", sl_mode="atr", partial_r=2.0, stale_bars=0, smt_mode="nq_only")),
+        ("v42_3m_ifvg", "3m V4.2 倫敦高低純iFVG｜尾盤 13:30-16 ET (5R+2R減半)", "3m", df3,
+         dict(lookback=40, sw=4, min_atr=8.5, sl_buf=1.50, rr=5.0, be_r=1.5, min_r=13.0, max_hold=30,
+              liq_src="ldnhl", trigger="ifvg", htf_filt="none", session="ny_pm",
+              use_ym=False, entry_mode="mkt", sl_mode="atr", partial_r=2.0, stale_bars=0, smt_mode="nq_only")),
         ("v41_15m_uni", "15m V4.1 獨角獸｜倫敦高低+破壞塊FVG (5R+2R減半)", "15m", df15,
          dict(lookback=48, sw=4, min_atr=15.0, sl_buf=0.35, rr=5.0, be_r=1.5, min_r=18.0, max_hold=44,
               liq_src="ldnhl", trigger="unicorn", htf_filt="none", session="prime_kz",
@@ -725,12 +755,19 @@ def main():
     engine_summaries = []
 
     for eid, ename, tf, df_in, kw in engines_cfg:
-        trs = generate_engine_journal(df_in, eid, ename, tf, **kw)
+        if df_in is None or len(df_in) < 60:
+            trs = []
+            r_start = pd.Timestamp.now(tz="America/New_York").strftime("%Y-%m-%d")
+            r_end = r_start
+        else:
+            trs = generate_engine_journal(df_in, eid, ename, tf, **kw)
+            r_start = df_in.index[0].tz_convert("America/New_York").strftime("%Y-%m-%d")
+            r_end = df_in.index[-1].tz_convert("America/New_York").strftime("%Y-%m-%d")
         sm = summarize_engine(trs)
         engine_summaries.append({
             "id": eid, "name": ename, "tf": tf.upper(),
-            "range_start": df_in.index[0].tz_convert("America/New_York").strftime("%Y-%m-%d"),
-            "range_end": df_in.index[-1].tz_convert("America/New_York").strftime("%Y-%m-%d"),
+            "range_start": r_start,
+            "range_end": r_end,
             "summary": sm,
         })
         all_trades.extend(trs)
@@ -775,10 +812,10 @@ def main():
     now_utc = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
 
     payload = {
-        "version": "V4.1",
+        "version": "V4.2",
         "updated_tpe": now_tpe,
         "updated_utc": now_utc,
-        "success_rule": "V4.1 終極版（含 15m 獨角獸 / 30m 黑馬 / 動能逾時剪刀 / $25 RT 嚴格實盤）｜達 +1.5R 保本即成功防守",
+        "success_rule": "V4.2 全週期終極版（含 1m 亞盤獨角獸 / 3m 倫敦iFVG / 15m 獨角獸 / 30m 黑馬 / 1H 旗艦 / 動能剪刀）｜達 +1.5R 保本即成功防守",
         "overall": overall,
         "engines": engine_summaries,
         "trades": merged_trades,
@@ -812,7 +849,7 @@ def main():
             ])
 
     print(
-        f"\nOVERALL V4.1 PERMANENT LEDGER: {overall['total']} closed ({overall['open']} open) | "
+        f"\nOVERALL V4.2 PERMANENT LEDGER: {overall['total']} closed ({overall['open']} open) | "
         f"🏆 Defense Success (+1.5R BE) = {overall['defense_ok']}/{overall['total']} ({overall['defense_rate']}%) | "
         f"TP={overall['tp_cnt']} BE/PART={overall['be_cnt']} SL={overall['sl_cnt']} STALE/TIME={overall['time_cnt']} | "
         f"PF={overall['pf']} Pts={overall['total_pts']:+.1f}"
